@@ -409,10 +409,29 @@ secure_boot_enabled() {
 		mokutil --sb-state 2>/dev/null | command grep -Fqi 'SecureBoot enabled'
 }
 
+# Load the driver before LightDM starts Xorg; see the comment in the drop-in.
+configure_nvidia_login_order() {
+	local source="$REPO_DIR/config/systemd/lightdm-nvidia.conf"
+	local target="${DWM_LIGHTDM_NVIDIA_DROPIN:-/etc/systemd/system/lightdm.service.d/10-kinetixos-nvidia.conf}"
+
+	if cmp -s "$source" "$target"; then
+		return
+	fi
+	info "Configuring LightDM to wait for the NVIDIA driver ($target)..."
+	if sudo install -Dm644 "$source" "$target" && sudo systemctl daemon-reload; then
+		ok "LightDM will start after the NVIDIA driver is ready."
+	else
+		warn "Could not configure LightDM to wait for the NVIDIA driver."
+	fi
+}
+
 install_nvidia_driver() {
 	local kernel
 
 	if [[ $NVIDIA_DRIVER_APPROVED != true ]]; then
+		if [[ $NVIDIA_INSTALL_MODE != false ]] && nvidia_driver_installed; then
+			configure_nvidia_login_order
+		fi
 		return
 	fi
 	if ! enable_rpmfusion_repositories "the NVIDIA driver" free nonfree; then
@@ -425,6 +444,7 @@ install_nvidia_driver() {
 		warn "NVIDIA driver packages could not be installed; Nouveau remains in use."
 		return
 	fi
+	configure_nvidia_login_order
 
 	kernel=$(uname -r)
 	info "Building the NVIDIA kernel module for $kernel (this can take several minutes)..."

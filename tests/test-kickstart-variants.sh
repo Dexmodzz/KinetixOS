@@ -264,6 +264,12 @@ while IFS= read -r package; do
 	fi
 done < <(dwm_packages fedora nvidia)
 grep -Fq 'options nvidia-drm modeset=1 fbdev=1' "$nvidia_ks"
+grep -Fq 'config/systemd/lightdm-nvidia.conf' "$nvidia_ks"
+grep -Fq '/etc/systemd/system/lightdm.service.d/10-kinetixos-nvidia.conf' "$nvidia_ks"
+if grep -Fq 'lightdm-nvidia.conf' "$standard_ks"; then
+	printf 'Standard Kickstart installs the NVIDIA login order\n' >&2
+	exit 1
+fi
 grep -Fq 'rd.driver.blacklist=nouveau modprobe.blacklist=nouveau nvidia-drm.modeset=1' "$nvidia_ks"
 
 # Both installer ISOs ask the same install questions in %pre, before
