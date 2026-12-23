@@ -6,6 +6,15 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-23
+
+### Fixed
+
+- NVIDIA hybrid laptops no longer race the graphics driver at login. LightDM now
+  waits for `nvidia-drm` before starting Xorg, which could otherwise leave a
+  black screen after a kernel update. Existing installations get the setting by
+  running `install.sh` again; the Update Center does not add it.
+
 ## [1.2.0] - 2026-12-23
 
 ### Fixed

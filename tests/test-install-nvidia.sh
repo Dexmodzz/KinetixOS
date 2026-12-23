@@ -108,7 +108,7 @@ command grep -Fq 'Unsupported DWM_INSTALL_NVIDIA: sometimes' "$work/invalid.out"
 functions="$work/nvidia-functions.sh"
 for name in fedora_numeric_release enable_rpmfusion_repositories \
 	nvidia_driver_installed nvidia_driver_candidate confirm_nvidia_driver \
-	secure_boot_enabled install_nvidia_driver; do
+	secure_boot_enabled configure_nvidia_login_order install_nvidia_driver; do
 	sed -n "/^$name() {\$/,/^}\$/p" "$repo/install.sh" >>"$functions"
 	command grep -Fq "$name() {" "$functions"
 done
@@ -117,7 +117,8 @@ run_function() {
 	local mode=$1 answer=$2
 	shift 2
 	# shellcheck disable=SC2016 # Expanded by the inner shell.
-	env DWM_TEST_LOG="$work/commands.log" PATH="$work/bin:$PATH" "$@" \
+	env DWM_TEST_LOG="$work/commands.log" PATH="$work/bin:$PATH" REPO_DIR="$repo" \
+		DWM_LIGHTDM_NVIDIA_DROPIN="$work/lightdm-nvidia.conf" "$@" \
 		bash -c '
 			set -euo pipefail
 			info() { printf "[INFO] %s\n" "$1"; }
@@ -150,6 +151,9 @@ command grep -Fxq $'sudo\tdnf install -y https://mirrors.rpmfusion.org/nonfree/f
 	"$work/commands.log"
 command grep -Fxq $'packages\tnvidia' "$work/commands.log"
 command grep -Fxq $'sudo\takmods --force --kernels 7.2.8-200.fc44.x86_64' "$work/commands.log"
+dropin_install=$'sudo\tinstall -Dm644 '"$repo/config/systemd/lightdm-nvidia.conf $work/lightdm-nvidia.conf"
+command grep -Fxq "$dropin_install" "$work/commands.log"
+command grep -Fxq $'sudo\tsystemctl daemon-reload' "$work/commands.log"
 command grep -Fq 'Secure Boot is enabled' "$work/accepted.out"
 command grep -Fq 'Reboot before using it.' "$work/accepted.out"
 
@@ -176,9 +180,27 @@ fi
 run_function auto y DWM_TEST_LSPCI="$nvidia_gpu" DWM_TEST_DRIVER_INSTALLED=1 \
 	>"$work/already.out"
 command grep -Fq 'NVIDIA akmod driver already installed.' "$work/already.out"
-if command grep -Eq '^(sudo|packages)' "$work/commands.log"; then
+if command grep -Eq '^packages|akmods|dnf' "$work/commands.log"; then
 	printf 'Installed NVIDIA driver was reinstalled\n' >&2
 	exit 1
 fi
+# Existing installations still receive the login order, but only once.
+command grep -Fxq "$dropin_install" "$work/commands.log"
+
+: >"$work/commands.log"
+cp "$repo/config/systemd/lightdm-nvidia.conf" "$work/lightdm-nvidia.conf"
+run_function auto y DWM_TEST_LSPCI="$nvidia_gpu" DWM_TEST_DRIVER_INSTALLED=1 >/dev/null
+rm "$work/lightdm-nvidia.conf"
+run_function false '' DWM_TEST_LSPCI="$nvidia_gpu" DWM_TEST_DRIVER_INSTALLED=1 >/dev/null
+if command grep -q '^sudo' "$work/commands.log"; then
+	printf 'Current or skipped NVIDIA login order was changed\n' >&2
+	exit 1
+fi
+
+# The driver must load before Xorg, and a failure must not block the login.
+dropin="$repo/config/systemd/lightdm-nvidia.conf"
+[[ $(command grep -c '^ExecStartPre=' "$dropin") == 2 ]]
+[[ $(command grep '^ExecStartPre=' "$dropin" | head -n 1) == 'ExecStartPre=-+/usr/sbin/modprobe nvidia-drm' ]]
+command grep -Fxq 'ExecStartPre=-+/usr/bin/udevadm settle --timeout=10' "$dropin"
 
 printf 'install-nvidia tests: PASS\n'

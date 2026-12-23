@@ -336,7 +336,10 @@ Only that approval may enable RPM Fusion free and nonfree for the driver,
 install the packages, and build the akmods module for the running kernel. The
 installer must disclose that the RPM Fusion driver package changes kernel
 arguments to disable Nouveau, must not enroll Secure Boot keys, and must report
-the required reboot.
+the required reboot. With the driver installed, LightDM must finish loading
+`nvidia-drm` before it starts Xorg, on images and existing systems alike. A
+failed load must not keep the login screen from starting. `--skip-nvidia`
+leaves this configuration untouched.
 It must not enable any other third-party repository.
 
 The Fedora Kickstart image profiles separately predeclare the four image

@@ -276,6 +276,9 @@ fi
 
 install -d -m 0755 /etc/modprobe.d
 printf '%s\n' 'options nvidia-drm modeset=1 fbdev=1' >/etc/modprobe.d/nvidia-drm.conf
+# Load nvidia-drm before LightDM starts Xorg to avoid a black login screen.
+install -Dm644 "$repo_dir/config/systemd/lightdm-nvidia.conf" \
+	/etc/systemd/system/lightdm.service.d/10-kinetixos-nvidia.conf
 if command -v dracut >/dev/null 2>&1; then
 	dracut -f --regenerate-all
 fi

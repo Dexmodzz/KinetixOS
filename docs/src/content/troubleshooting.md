@@ -159,6 +159,15 @@ Alacritty. The default `Super`+`X` binding remains plain Alacritty.
 
 ## NVIDIA / Suspend Issues
 
+- Black screen instead of the login screen on a hybrid laptop: Xorg may have
+  started before the NVIDIA driver was ready. Run `./install.sh` again from an
+  updated checkout, or add only the missing LightDM setting from its root:
+  ```bash
+  sudo install -Dm644 config/systemd/lightdm-nvidia.conf \
+    /etc/systemd/system/lightdm.service.d/10-kinetixos-nvidia.conf
+  ```
+  Then reboot. To undo it, delete the installed file and reboot. The Update
+  Center does not add this file to existing installations.
 - Black screen on wake: run `scripts/nvidia-suspend-test.sh` to diagnose
 - DPMS/screensaver issues: use Control Center -> Power, or run
   `scripts/disable-powersaving` to disable blanking and DPMS for the current
