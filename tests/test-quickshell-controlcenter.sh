@@ -11,6 +11,9 @@ repo=$(
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 test_uid=$(id -u)
+# Sibling helper resolution must not escape to real source-tree executables.
+mkdir -p "$work/fixture/scripts"
+cp "$repo/scripts/dwm-quickshell-controlcenter" "$work/fixture/scripts/"
 
 mkdir -p "$work/bin" "$work/config/kinetixos" "$work/home/Pictures/backgrounds" \
 	"$work/data/kinetixos/config/quickshell" "$work/state" "$work/runtime" "$work/power-state"
@@ -227,7 +230,7 @@ run_helper() {
 		DWM_TEST_QUICKSHELL_VERSION="${DWM_TEST_QUICKSHELL_VERSION:-0.3.0}" \
 		DWM_HEALTH_COMMAND_TIMEOUT=2 \
 		PATH="${DWM_TEST_PATH:-$work/bin:/usr/bin:/bin}" \
-		"$repo/scripts/dwm-quickshell-controlcenter" "$@"
+		"${DWM_TEST_CONTROL_HELPER:-$repo/scripts/dwm-quickshell-controlcenter}" "$@"
 }
 
 health=$(run_helper health)
@@ -241,6 +244,8 @@ fedora_health=$(DWM_TEST_QUICKSHELL_VERSION='0.2.1, revision dacfa9de829ac7cb173
 printf '%s\n' "$fedora_health" | grep -Fqx "$(printf 'ok\tQuickshell\tAvailable')"
 DWM_TEST_MODE=1 DWM_TEST_QUICKSHELL_VERSION='0.2.1^git20260209.dacfa9d-3.fc44' \
 	"$repo/scripts/dwm-quickshell-version-check"
+DWM_TEST_MODE=1 DWM_TEST_QUICKSHELL_VERSION='0.2.1^git20260209.dacfa9d-3.fc45' \
+	"$repo/scripts/dwm-quickshell-version-check"
 DWM_TEST_MODE=1 DWM_TEST_QUICKSHELL_VERSION='0.2.1, revision dacfa9de829ac7cb173825f593236bf2c21f637e' \
 	"$repo/scripts/dwm-quickshell-version-check"
 DWM_TEST_MODE=1 DWM_TEST_QUICKSHELL_VERSION='quickshell pre-release, revision: dacfa9de829ac7cb173825f593236bf2c21f637e' \
@@ -249,11 +254,11 @@ DWM_TEST_MODE=1 DWM_TEST_QUICKSHELL_VERSION=0.3.0 \
 	"$repo/scripts/dwm-quickshell-version-check"
 for unsupported_snapshot in \
 	0.2.1^git20260209.dacfa9d-3.fc43 \
-	0.2.1^git20260209.dacfa9d-3.fc45 \
+	0.2.1^git20260209.dacfa9d-3.fc46 \
 	0.2.1^git20260209.dacfa9d; do
 	if DWM_TEST_MODE=1 DWM_TEST_QUICKSHELL_VERSION=$unsupported_snapshot \
 		"$repo/scripts/dwm-quickshell-version-check" 2>/dev/null; then
-		printf 'Version check accepted snapshot outside the Fedora 44 contract: %s.\n' \
+		printf 'Version check accepted snapshot outside the Fedora 44/45 contract: %s.\n' \
 			"$unsupported_snapshot" >&2
 		exit 1
 	fi
@@ -411,7 +416,7 @@ if DWM_TEST_QUICKSHELL_VERSION=0.2.1 run_helper action restart-quickshell \
 	printf 'Restart accepted an unsupported Quickshell version.\n' >&2
 	exit 1
 fi
-grep -Fq 'compatible Quickshell 0.3.0 or Fedora 44 snapshot is required' \
+grep -Fq 'compatible Quickshell 0.3.0 or Fedora 44/45 snapshot is required' \
 	"$work/quickshell-outdated.err"
 grep -Fq 'pkill -x quickshell' "$work/actions.log"
 grep -Fq 'quickshell --no-duplicate' "$work/actions.log"
@@ -467,6 +472,8 @@ fi
 grep -Fqx 'unknown action: not-real' "$work/action.err"
 
 # Self-Heal passes an executable path as one argv value, including punctuation.
+DWM_TEST_CONTROL_HELPER=$work/fixture/scripts/dwm-quickshell-controlcenter
+export DWM_TEST_CONTROL_HELPER
 self_heal_script="$work/self heal 'quoted';.sh"
 cat >"$self_heal_script" <<'SH'
 #!/bin/sh
@@ -505,10 +512,11 @@ fi
 grep -Fq 'Self-Heal requires an available terminal' "$work/self-heal-no-terminal.err"
 rm "$work/config/kinetixos/self-heal.path"
 mv "$work/bin/dwm-terminal.saved" "$work/bin/dwm-terminal"
+unset DWM_TEST_CONTROL_HELPER
 
 grep -Fq 'watchChanges: true' "$repo/config/quickshell/appearance/AppearanceModel.qml"
-[ "$(grep -Fc 'watchChanges: true' "$repo/config/quickshell/appearance/AppearanceModel.qml")" -eq 6 ]
-[ "$(grep -Fc 'onFileChanged: reload()' "$repo/config/quickshell/appearance/AppearanceModel.qml")" -eq 7 ]
+[ "$(grep -Fc 'watchChanges: true' "$repo/config/quickshell/appearance/AppearanceModel.qml")" -eq 7 ]
+[ "$(grep -Fc 'onFileChanged: reload()' "$repo/config/quickshell/appearance/AppearanceModel.qml")" -eq 8 ]
 grep -Fq 'themes.toml' "$repo/config/quickshell/appearance/AppearanceModel.qml"
 grep -Fq 'ClickAwayPopup {' "$repo/config/quickshell/controlcenter/ControlCenterWindow.qml"
 grep -Fq 'onDismissed: controlCenterModel.close()' "$repo/config/quickshell/controlcenter/ControlCenterWindow.qml"
@@ -521,8 +529,21 @@ grep -Fq 'root.wifiPasswordPromptVisible = true;' "$repo/config/quickshell/netwo
 grep -Fq 'root.networkModel.cancelWifiPasswordPrompt()' "$repo/config/quickshell/network/NetworkWindow.qml"
 grep -Fq 'wifiPasswordInput.forceActiveFocus();' "$repo/config/quickshell/network/NetworkWindow.qml"
 grep -Fq 'visible: panelWindow !== null && panelWindow.screen !== null' "$repo/config/quickshell/network/NetworkWindow.qml"
-grep -Fq 'enabled: !root.networkModel.wifiPasswordPromptVisible' "$repo/config/quickshell/network/NetworkWindow.qml"
-grep -Fq 'grabFocus: !networkModel.wifiPasswordPromptVisible' "$repo/config/quickshell/network/NetworkWindow.qml"
+grep -Fq 'enabled: !root.networkModel.promptVisible' "$repo/config/quickshell/network/NetworkWindow.qml"
+grep -Fq 'grabFocus: !networkModel.promptVisible' "$repo/config/quickshell/network/NetworkWindow.qml"
+grep -Fq '&& networkModel.visible && !networkModel.promptVisible' "$repo/config/quickshell/network/NetworkWindow.qml"
+grep -Fq 'readonly property bool promptVisible: root.wifiPasswordPromptVisible || root.hiddenPromptVisible' \
+	"$repo/config/quickshell/network/NetworkModel.qml"
+grep -Fq 'NetworkHiddenPrompt {' "$repo/config/quickshell/network/NetworkWindow.qml"
+grep -Fq 'NetworkHiddenRow {' "$repo/config/quickshell/network/NetworkWindow.qml"
+grep -Fq 'footer: Item {' "$repo/config/quickshell/network/NetworkWindow.qml"
+grep -Fq 'onJoinRequested: root.networkModel.openHiddenPrompt("panel")' "$repo/config/quickshell/network/NetworkWindow.qml"
+grep -Fq 'root.networkModel.cancelHiddenPrompt();' "$repo/config/quickshell/network/NetworkWindow.qml"
+grep -Fq 'FloatingWindow {' "$repo/config/quickshell/network/NetworkHiddenPrompt.qml"
+grep -Fq 'title: "dwm network password"' "$repo/config/quickshell/network/NetworkHiddenPrompt.qml"
+grep -Fq 'objectName: "hiddenViewport"' "$repo/config/quickshell/network/NetworkHiddenPrompt.qml"
+grep -Fq 'onClosed: root.networkModel.cancelHiddenPrompt()' "$repo/config/quickshell/network/NetworkHiddenPrompt.qml"
+grep -Fq 'function openHiddenPrompt(): void {' "$repo/config/quickshell/shell.qml"
 grep -Fq 'FloatingWindow {' "$repo/config/quickshell/network/NetworkWindow.qml"
 grep -Fq 'title: "dwm network password"' "$repo/config/quickshell/network/NetworkWindow.qml"
 grep -Fq '{ title="dwm network password",     isfloating=1, alwaysontop=1 }' \
@@ -532,7 +553,7 @@ grep -Fq 'model: Quickshell.screens' "$repo/config/quickshell/shell.qml"
 grep -Fq 'screen: modelData' "$repo/config/quickshell/shell.qml"
 grep -Fq 'function selectPanelPopup(panel, popupId)' "$repo/config/quickshell/shell.qml"
 grep -Fq 'if (popupId !== "network") networkModel.close();' "$repo/config/quickshell/shell.qml"
-grep -Fq 'onPopupRequested: (panel, popupId) => root.selectPanelPopup(panel, popupId)' "$repo/config/quickshell/shell.qml"
+grep -Fq 'onPopupRequested: (panel, popupId) => root.requestPanelPopup(panel, popupId)' "$repo/config/quickshell/shell.qml"
 grep -Fq 'readonly property var activePanelWindow: selectedPanelWindow && selectedPanelWindow.screen' "$repo/config/quickshell/shell.qml"
 grep -Fq 'signal popupRequested(var panelWindow, string popupId)' "$repo/config/quickshell/panel/DwmPanel.qml"
 grep -Fq 'model: root.state.workspaceIndexes(root.screen)' "$repo/config/quickshell/panel/DwmPanel.qml"
@@ -564,7 +585,7 @@ grep -Fq 'root.wifiPasswordPromptVisible && root.selectedWifiIndex < 0' "$repo/c
 grep -Fq 'args.push("--password-stdin");' "$repo/config/quickshell/network/NetworkModel.qml"
 grep -Fq 'args.push(network.security);' "$repo/config/quickshell/network/NetworkModel.qml"
 grep -Fq 'stdinEnabled: true' "$repo/config/quickshell/network/NetworkModel.qml"
-test "$(grep -Fc 'root.busy || actionProcess.running' "$repo/config/quickshell/network/NetworkModel.qml")" -eq 4
+test "$(grep -Fc 'root.busy || actionProcess.running' "$repo/config/quickshell/network/NetworkModel.qml")" -eq 5
 if grep -Fq 'args.push(root.wifiPassword)' "$repo/config/quickshell/network/NetworkModel.qml"; then
 	exit 1
 fi

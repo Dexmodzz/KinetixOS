@@ -1,0 +1,4 @@
+interface:
+  display_name: "kinetixos Debug"
+  short_description: "Diagnose KinetixOS desktop failures"
+  default_prompt: "Use $kinetixos-debug to find out why this KinetixOS app or desktop component is broken."

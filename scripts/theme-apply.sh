@@ -9,6 +9,22 @@
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Make installed custom data roots visible to GTK and toolkit subprocesses.
+if [[ $script_dir == */bin && -x $script_dir/dwm-desktop-update ]]; then
+	data_updater=$script_dir/dwm-desktop-update
+else
+	data_updater=$(command -v dwm-desktop-update || printf '%s' "$script_dir/dwm-desktop-update")
+fi
+# Automatic reloads are direct dwm children and do not inherit autostart's PATH.
+session_executable=$(readlink "/proc/$PPID/exe" 2>/dev/null || :)
+session_executable=${session_executable%" (deleted)"}
+if [[ $session_executable == */bin/dwm && -x ${session_executable%/*}/dwm-desktop-update ]]; then
+	data_updater=${session_executable%/*}/dwm-desktop-update
+fi
+if session_data_dirs=$("$data_updater" data-directories 2>/dev/null); then
+	export XDG_DATA_DIRS=$session_data_dirs
+fi
+export XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
 XSETTINGS_HELPER=${DWM_APPEARANCE_XSETTINGS_HELPER:-$script_dir/dwm-xsettings}
 THEME_DISCOVERY_HOME=${DWM_APPEARANCE_DISCOVERY_HOME:-$HOME}
 [[ $THEME_DISCOVERY_HOME == /* ]] || {
@@ -382,6 +398,10 @@ gtk_theme_available() {
 }
 
 default_gtk_theme() {
+	if gtk_theme_available "Dwm-$THEME_NAME"; then
+		printf '%s\n' "Dwm-$THEME_NAME"
+		return
+	fi
 	if [[ "$DARK_MODE" == "true" ]]; then
 		case "$THEME_NAME" in
 		nord)
@@ -536,13 +556,56 @@ color14 $TERM_C14
 color15 $TERM_C15
 EOF
 
-	# Ensure kitty.conf has 'include active-theme.conf' at the top
-	if [[ -f "$KITTY_DIR/kitty.conf" ]]; then
-		if ! grep -q "include active-theme.conf" "$KITTY_DIR/kitty.conf"; then
-			sed -i '1s|^|include active-theme.conf\n|' "$KITTY_DIR/kitty.conf"
+	# Kitty keeps the last value it reads for each color and ignores a file
+	# included twice, so 'include active-theme.conf' must be the only include of
+	# it and the last setting in kitty.conf. Drop the palette lines and the
+	# nord.conf include shipped up to v0.7.2 (exact copies only, so changed
+	# values stay), keep everything else, and back up the original once.
+	KITTY_CONF="$KITTY_DIR/kitty.conf"
+	KITTY_TAIL='# Active theme, managed by theme-apply.sh. Keep this include last.'
+	if [[ -f "$KITTY_CONF" ]]; then
+		kitty_rest=$(awk -v tail="$KITTY_TAIL" -v kitty_dir="$KITTY_DIR" \
+			-v home_kitty_dir="$THEME_DISCOVERY_HOME/.config/kitty" '
+			BEGIN {
+				n = split("active_border_color #ffffff inactive_border_color #cccccc " \
+					"active_tab_foreground #000 active_tab_background #eee " \
+					"inactive_tab_foreground #444 inactive_tab_background #999 " \
+					"color0 #2f2f2f color8 #656565 color1 #d75f5f color9 #d75f5f " \
+					"color2 #d4d232 color10 #8fee96 color3 #af865a color11 #cd950c " \
+					"color4 #22c3a1 color12 #22c3a1 color5 #775759 color13 #775759 " \
+					"color6 #84edb9 color14 #84edb9 color7 #c0b18b color15 #d8d8d8", f, " ")
+				for (i = 1; i < n; i += 2) legacy[f[i] " " f[i + 1]] = 1
+			}
+			# Kitty also skips the same file included under another spelling,
+			# such as ./active-theme.conf or an absolute path to this kitty
+			# directory. Includes from any other directory stay.
+			$1 == "include" && NF == 2 {
+				path = $2
+				while (sub(/^\.\//, "", path)) {}
+				if (index(path, kitty_dir "/") == 1) {
+					path = substr(path, length(kitty_dir) + 2)
+				} else if (index(path, home_kitty_dir "/") == 1) {
+					path = substr(path, length(home_kitty_dir) + 2)
+				} else if (index(path, "~/.config/kitty/") == 1) {
+					path = substr(path, length("~/.config/kitty/") + 1)
+				}
+				if (path == "active-theme.conf" || path == "nord.conf") next
+			}
+			$0 == tail { next }
+			$0 == "# Active theme \342\200\224 managed by theme-apply.sh, do not edit manually." { next }
+			$0 == "# Change the theme in ~/.config/kinetixos/themes.toml instead." { next }
+			NF == 2 && (($1 " " $2) in legacy) { next }
+			{ print }
+		' "$KITTY_CONF")
+		kitty_new=$(printf '%s\n\n%s\ninclude active-theme.conf' "$kitty_rest" "$KITTY_TAIL")
+		if [[ $(cat "$KITTY_CONF") != "$kitty_new" ]]; then
+			if [[ ! -e "$KITTY_CONF.kinetixos.bak" ]]; then
+				(umask 077 && cat "$KITTY_CONF" >"$KITTY_CONF.kinetixos.bak")
+				chmod --reference="$KITTY_CONF" "$KITTY_CONF.kinetixos.bak"
+			fi
+			printf '%s\n' "$kitty_new" >"$KITTY_CONF"
 		fi
 	fi
-
 fi
 # Signal kitty after normal writes or after a transaction restored the exact
 # pre-preview files. No restart is needed.
@@ -610,23 +673,7 @@ if [[ -n $GTK_CHOICE && $GTK_CHOICE != follow-theme ]]; then
 	GTK_THEME_NAME=$GTK_CHOICE
 fi
 if ! gtk_theme_available "$GTK_THEME_NAME"; then
-	if [[ "$DARK_MODE" == "true" ]]; then
-		if gtk_theme_available "adw-gtk3-dark"; then
-			GTK_THEME_FALLBACK="adw-gtk3-dark"
-		elif gtk_theme_available "Adwaita-dark"; then
-			GTK_THEME_FALLBACK="Adwaita-dark"
-		elif gtk_theme_available "Arc-Dark"; then
-			GTK_THEME_FALLBACK="Arc-Dark"
-		else
-			GTK_THEME_FALLBACK="Adwaita-dark"
-		fi
-	else
-		if gtk_theme_available "adw-gtk3"; then
-			GTK_THEME_FALLBACK="adw-gtk3"
-		else
-			GTK_THEME_FALLBACK="Adwaita"
-		fi
-	fi
+	GTK_THEME_FALLBACK="$(default_gtk_theme)"
 	echo "theme-apply: GTK theme '$GTK_THEME_NAME' not found; falling back to '$GTK_THEME_FALLBACK'" >&2
 	GTK_THEME_NAME="$GTK_THEME_FALLBACK"
 fi
@@ -648,13 +695,13 @@ gtk_ini_edit_path() {
 }
 
 gtk_ini_set() {
-	local file="$1" key="$2" value="$3" temporary mode=600
+	local file="$1" key="$2" value="$3" temporary mode=600 section=${4:-Settings}
 	file=$(gtk_ini_edit_path "$file") || return 1
 	mkdir -p -- "${file%/*}"
 	temporary=$(mktemp "${file%/*}/.settings.ini.XXXXXX")
 	if [[ -f $file ]]; then
 		mode=$(stat -c %a -- "$file")
-		awk -v key="$key" -v assignment="$key=$value" '
+		awk -v section="$section" -v key="$key" -v assignment="$key=$value" '
 			BEGIN { in_settings = 0; saw_settings = 0 }
 			/^[[:space:]]*\[[^]]+\][[:space:]]*$/ {
 				if (in_settings && !written) {
@@ -663,7 +710,7 @@ gtk_ini_set() {
 				}
 				header = $0
 				gsub(/^[[:space:]]+|[[:space:]]+$/, "", header)
-				in_settings = (header == "[Settings]")
+				in_settings = (header == "[" section "]")
 				if (in_settings) saw_settings = 1
 				print
 				next
@@ -683,14 +730,14 @@ gtk_ini_set() {
 				if (!written) {
 					if (!saw_settings) {
 						if (NR) print ""
-						print "[Settings]"
+						print "[" section "]"
 					}
 					print assignment
 				}
 			}
 		' "$file" >"$temporary"
 	else
-		printf '[Settings]\n%s=%s\n' "$key" "$value" >"$temporary"
+		printf '[%s]\n%s=%s\n' "$section" "$key" "$value" >"$temporary"
 	fi
 	chmod "$mode" -- "$temporary"
 	mv -f -- "$temporary" "$file"
@@ -1278,20 +1325,39 @@ EOF
 
 fi
 
-# Update qt5ct / qt6ct color scheme config if that tool is the active theme
+# Qt palette files are immutable installed assets, so appearance transactions
+# only need to journal the existing qt5ct/qt6ct configuration files.
+qt_palette_path() {
+	local root
+	local -a roots=()
+	IFS=: read -r -a roots <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+	for root in "${XDG_DATA_HOME:-$HOME/.local/share}" "${roots[@]}"; do
+		[[ $root == /* ]] || continue
+		if [[ -f $root/$QT_PLATFORM_THEME/colors/Dwm-$THEME_NAME.conf ]]; then
+			printf '%s\n' "$root/$QT_PLATFORM_THEME/colors/Dwm-$THEME_NAME.conf"
+			return 0
+		fi
+	done
+	return 1
+}
+
 if [[ $RUNTIME_ONLY == 0 && $LIVE_ONLY == 0 &&
 	("$QT_PLATFORM_THEME" == "qt5ct" || "$QT_PLATFORM_THEME" == "qt6ct") ]]; then
 	QT_CT_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/${QT_PLATFORM_THEME}/${QT_PLATFORM_THEME}.conf"
-	if [[ -f "$QT_CT_CONF" ]]; then
-		if [[ "$DARK_MODE" == "true" ]]; then
+	if QT_CT_SCHEME=$(qt_palette_path); then
+		gtk_ini_set "$QT_CT_CONF" color_scheme_path "$QT_CT_SCHEME" Appearance
+		gtk_ini_set "$QT_CT_CONF" custom_palette true Appearance
+	elif [[ -f $QT_CT_CONF ]]; then
+		if [[ $DARK_MODE == true ]]; then
 			QT_CT_SCHEME="/usr/share/${QT_PLATFORM_THEME}/colors/darker.conf"
 		else
 			QT_CT_SCHEME=""
 		fi
-		if grep -q '^color_scheme_path' "$QT_CT_CONF"; then
-			sed -i "s|^color_scheme_path=.*|color_scheme_path=$QT_CT_SCHEME|" "$QT_CT_CONF"
+		gtk_ini_set "$QT_CT_CONF" color_scheme_path "$QT_CT_SCHEME" Appearance
+		if [[ -n $QT_CT_SCHEME && -f $QT_CT_SCHEME ]]; then
+			gtk_ini_set "$QT_CT_CONF" custom_palette true Appearance
 		else
-			sed -i "/^\[Appearance\]/a color_scheme_path=${QT_CT_SCHEME}" "$QT_CT_CONF"
+			gtk_ini_set "$QT_CT_CONF" custom_palette false Appearance
 		fi
 	fi
 fi
@@ -1313,6 +1379,7 @@ if [[ $RUNTIME_ONLY == 0 && $TRANSACTIONAL_APPLY == 0 ]] && command -v systemctl
 	QT_QPA_PLATFORMTHEME=$QT_PLATFORM_THEME \
 		XCURSOR_THEME=$CURSOR_THEME XCURSOR_SIZE=$CURSOR_SIZE \
 		systemctl --user import-environment \
+		XDG_DATA_DIRS \
 		QT_QPA_PLATFORMTHEME \
 		XCURSOR_THEME \
 		XCURSOR_SIZE 2>/dev/null || true
@@ -1320,6 +1387,7 @@ fi
 if [[ $RUNTIME_ONLY == 0 && $TRANSACTIONAL_APPLY == 0 ]] &&
 	command -v dbus-update-activation-environment &>/dev/null; then
 	dbus-update-activation-environment --systemd \
+		XDG_DATA_DIRS="$XDG_DATA_DIRS" \
 		QT_QPA_PLATFORMTHEME="$QT_PLATFORM_THEME" \
 		XCURSOR_THEME="$CURSOR_THEME" \
 		XCURSOR_SIZE="$CURSOR_SIZE" 2>/dev/null || true

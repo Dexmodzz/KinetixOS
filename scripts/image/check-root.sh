@@ -36,22 +36,51 @@ chmod -R go-w "${shared_assets[@]}"
 # Loaded from the installed image, not the build host.
 # shellcheck disable=SC1091
 source /usr/share/kinetixos-image/scripts/dwm-packages.sh
+# shellcheck disable=SC1091
+source /etc/os-release
+[[ $ID == fedora && $VERSION_ID == 45 ]]
 mapfile -t packages < <({
-	dwm_packages fedora full
+	DWM_IMAGE_FEDORA_RELEASE="$VERSION_ID" dwm_packages fedora full
 	dwm_packages fedora terminal
 	dwm_packages fedora lightdm
 	dwm_packages fedora image-boot
 	dwm_packages fedora image-desktop
 } | sort -u)
 rpm -q "${packages[@]}" >/dev/null
+# Issue #368: reject incomplete Wi-Fi support before publishing either capture.
+mapfile -t wifi_packages < <(dwm_packages fedora wifi)
+rpm -q "${wifi_packages[@]}" | tee /usr/share/kinetixos-image/wifi-packages.txt
+[[ -s /usr/lib/firmware/regulatory.db ]]
+command -v wpa_supplicant >/dev/null
+wifi_plugin=$(find /usr/lib /usr/lib64 -path '*/NetworkManager/*/libnm-device-plugin-wifi.so' -print -quit 2>/dev/null || true)
+[[ -n $wifi_plugin && -s $wifi_plugin ]]
+wifi_libraries=$(ldd "$wifi_plugin")
+if [[ $wifi_libraries == *'not found'* ]]; then
+	printf 'NetworkManager Wi-Fi plugin has missing shared libraries\n' >&2
+	exit 1
+fi
 python3 /usr/share/kinetixos-image/scripts/image/check-packagekit.py
+[[ -f /usr/share/dnf5/libdnf.conf.d/40-kinetixos.conf ]]
+[[ -x /usr/local/libexec/kinetixos/dwm-initial-update-root ]]
+[[ -f /var/lib/kinetixos/initial-update/pending.json ]]
+[[ ! -e /var/lib/kinetixos/initial-update/complete.json ]]
+python3 - <<'PY'
+import libdnf5
+base = libdnf5.base.Base()
+base.load_config()
+config = base.get_config()
+assert config.get_defaultyes_option().get_value()
+assert not config.get_assumeyes_option().get_value()
+assert not config.get_fastestmirror_option().get_value()
+assert config.get_pkg_gpgcheck_option().get_value()
+PY
 [[ -z $(find /usr/share/kinetixos-image \( -name '.env' -o -name '.env.*' -o -name '.envrc' \) -print -quit) ]]
 missing=0
 # maim uses libslop for region selection; RPM resolves its shared dependencies.
-for command in dwm quickshell alacritty starship herdr brave-origin celluloid mpv sxiv maim xclip xdotool xrandr xset xinput \
+for command in dwm quickshell fastfetch starship herdr brave-origin celluloid mpv sxiv maim xclip xdotool xrandr xset xinput \
 	setxkbmap xkbset notify-send xdg-open xdg-mime xdg-user-dir \
 	picom feh dex-autostart xsettingsd light-locker light-locker-command \
-	nmcli bluetoothctl wpctl pactl playerctl brightnessctl amixer protonrestart \
+	nmcli bluetoothctl wpctl pactl playerctl brightnessctl amixer \
 	flatpak pavucontrol thunar file-roller dconf gsettings \
 	busctl systemctl loginctl pkexec jq python3 \
 	dwm-screenshot dwm-terminal dwm-default-apps dwm-lock dwm-diagnostics \

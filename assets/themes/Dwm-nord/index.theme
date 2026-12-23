@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Dwm-nord
+Comment=kinetixos nord application palette
+
+[X-GNOME-Metatheme]
+GtkTheme=Dwm-nord

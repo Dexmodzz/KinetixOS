@@ -6,6 +6,54 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-23
+
+### Added
+
+- Window overview (`Super+Tab`): searchable cards for the windows on every tag,
+  with static thumbnails. Existing user hotkey files are preserved.
+- Clipboard history (`Super+V`), off by default, with an unprivileged observer
+  that rejects password managers and sensitivity-marked copies.
+- Panel Update Center for Fedora, desktop, Flatpak and mise updates.
+- Optional Calendar and Weather panel widgets, a clock seconds option, and a
+  keyboard layout pill shown when two or more layouts are configured.
+- Optional floating-window titlebars (`titlebars` and `titlebar_tags` in
+  `themes.toml`), off by default.
+- Settings > Appearance > Window layout: Tile, Floating, Monocle and Dwindle
+  choices, master sizing and per-tag tile gaps.
+- `fullscreen`, `fakefullscreen` and `ignoresizehints` window rules, and
+  `alwaysontop` for unmanaged overlays.
+- Hidden Wi-Fi networks, random wallpaper cycling with a configurable interval,
+  and keyboard layout switch options in Settings > Input.
+- Bundled GTK and Qt palettes for every shipped theme, including macOS Tahoe
+  and Moderno morbido.
+- Optional AI diagnosis of crashed or hung windows, with KinetixOS skills. See
+  [AI assistance](docs/AI-ASSIST.md).
+- Offered first package update on fresh images, DNF5 prompts that default to
+  Yes, and automatic time synchronization with systemd-timesyncd.
+
+### Changed
+
+- Fedora 45 Server Network Install 1.4 is the base of both installer images.
+  Fedora 44 remains supported for existing systems and source updates.
+- `Super+Tab` opens the window overview instead of the previous tag on new
+  accounts. Settings opens as a compact floating window instead of fullscreen.
+- Desktop updates build the official revision independently of the local source
+  checkout and keep the previous data tree for recovery.
+- The recommended profile installs Thunar, and every profile installs GNOME
+  Keyring with its PAM module.
+- Skip the Numix and Deepin GTK theme packages, which Fedora 45 no longer ships.
+
+### Fixed
+
+- Include `NetworkManager-wifi`, `wpa_supplicant` and `wireless-regdb` in both
+  images and repair them on source updates.
+- Patch the GRUB menu inside the EFI System Partition, so UEFI USB boots use the
+  KinetixOS Kickstart.
+- Keep Fedora-owned update repositories and their signing keys on new installs.
+- Show panel icons for applications whose window class is not an icon name.
+- Kitty follows the selected theme instead of a fixed palette.
+
 ## [0.3.0] - 2026-11-07
 
 ### Added
@@ -106,9 +154,7 @@ versions from `config.mk`.
 
 - Configuration, data and state now live under `kinetixos` directories
   (`~/.config/kinetixos`, `~/.local/share/kinetixos`,
-  `~/.local/state/kinetixos`, `/var/lib/kinetixos`). Installing over an existing
-  `dwm-titus` installation migrates those directories and managed system files
-  once, preserving personal configuration.
+  `~/.local/state/kinetixos`, `/var/lib/kinetixos`).
 - Wallpapers are downloaded from `github.com/Dexmodzz/my-background`.
 - Install Gamescope from the official Fedora repositories instead of a COPR.
   Fedora 44 ships Gamescope 3.16.29, which includes the upstream SDL shutdown

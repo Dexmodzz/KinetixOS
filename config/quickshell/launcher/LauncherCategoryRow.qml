@@ -49,7 +49,7 @@ Flickable {
                     text: categoryDelegate.modelData.label + " " + categoryDelegate.modelData.count
                     color: Theme.softStyle
                         ? (categoryDelegate.active ? Theme.accentText : Theme.text)
-                        : categoryDelegate.active ? Theme.controlSelectedText : Theme.controlNormalText
+                        : categoryDelegate.active ? Theme.controlSelectedText : launcherCategoryMouse.containsMouse ? Theme.controlHoverText : Theme.controlNormalText
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.smallFontSize
                     font.bold: root.launcherModel.category === categoryDelegate.modelData.id

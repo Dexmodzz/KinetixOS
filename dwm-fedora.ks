@@ -16,8 +16,8 @@ firstboot --disable
 selinux --disabled
 
 url --metalink="https://mirrors.fedoraproject.org/metalink?repo=fedora-$releasever&arch=$basearch"
-repo --name="updates" --metalink="https://mirrors.fedoraproject.org/metalink?repo=updates-released-f$releasever&arch=$basearch" --install
-repo --name="fedora-cisco-openh264" --metalink="https://mirrors.fedoraproject.org/metalink?repo=fedora-cisco-openh264-$releasever&arch=$basearch" --install
+repo --name="updates" --metalink="https://mirrors.fedoraproject.org/metalink?repo=updates-released-f$releasever&arch=$basearch"
+repo --name="fedora-cisco-openh264" --metalink="https://mirrors.fedoraproject.org/metalink?repo=fedora-cisco-openh264-$releasever&arch=$basearch"
 repo --name="rpmfusion-free" --metalink="https://mirrors.rpmfusion.org/metalink?repo=free-fedora-$releasever&arch=$basearch" --install
 repo --name="rpmfusion-free-updates" --metalink="https://mirrors.rpmfusion.org/metalink?repo=free-fedora-updates-released-$releasever&arch=$basearch" --install
 repo --name="rpmfusion-free-tainted" --metalink="https://mirrors.rpmfusion.org/metalink?repo=free-fedora-tainted-$releasever&arch=$basearch" --install
@@ -28,7 +28,7 @@ repo --name="brave-browser" --baseurl="https://brave-browser-rpm-release.s3.brav
 repo --name="mwt-packages" --baseurl="https://mirror.mwt.me/shiftkey-desktop/rpm" --install
 
 bootloader --location=mbr
-services --enabled=NetworkManager
+services --enabled=NetworkManager,systemd-timesyncd
 
 %pre --interpreter=/bin/sh --erroronfail
 # Ask the KinetixOS install questions on a local console before Anaconda's UI.
@@ -61,6 +61,9 @@ fi
 %end
 
 %packages
+# Dedicated images use timesyncd; existing-system installs preserve providers.
+-chrony
+systemd-udev
 @core
 @base-x
 sudo
@@ -110,6 +113,8 @@ PackageKit-glib
 python3
 python3-gobject
 python3-rpm
+python3-libdnf5
+fastfetch
 accountsservice
 cups
 system-config-printer
@@ -148,16 +153,18 @@ adwaita-icon-theme
 papirus-icon-theme
 arc-theme
 adw-gtk3-theme
-numix-gtk-theme
 yaru-gtk3-theme
 yaru-gtk4-theme
-deepin-gtk-theme
 bluebird-gtk3-theme
 qt6ct
 qt5ct
 google-noto-color-emoji-fonts
 google-noto-sans-mono-fonts
 NetworkManager
+NetworkManager-wifi
+wpa_supplicant
+wireless-regdb
+nm-connection-editor
 rsync
 Thunar
 gvfs
@@ -266,4 +273,7 @@ fi
 systemctl enable power-profiles-daemon.service
 systemctl enable lightdm.service
 systemctl set-default graphical.target
+# Arm only fresh image installations, never existing-system source updates.
+install -d -m 0755 /var/lib/kinetixos/initial-update
+printf '{ "variant": "standard", "schema": 1 }\n' > /var/lib/kinetixos/initial-update/pending.json
 %end

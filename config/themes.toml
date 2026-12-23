@@ -32,6 +32,8 @@
 theme = "macos-tahoe"   # ← change only this line to switch themes
 
 [appearance]
+titlebars = 0 # optional titlebars on floating windows (0 = off, 1 = on)
+titlebar_tags = 511 # workspace bit mask: 1 = tag 1, 2 = tag 2, 3 = both, 511 = all
 borderpx = 1   # border size in pixels (0 = none, 1-3 = recommended)
 
 
@@ -50,7 +52,7 @@ borderpx = 1   # border size in pixels (0 = none, 1-3 = recommended)
 #     term_color0 … term_color15  (standard 16-color palette)
 #
 #   Dark mode: dark_mode = true                   (true = dark, false = light; default: true)
-#   GTK theme: gtk_theme = "Nordic"               (optional; auto-resolves to matching installed theme, adw-gtk3-dark, or Adwaita)
+#   GTK theme: gtk_theme = "Nordic"               (optional; auto-resolves to bundled Dwm-<preset>, matching installed theme, or Adwaita)
 #
 #   Style profile (optional): style = "soft" selects a [style.soft] section at
 #   the end of this file (corner radius, gaps, bar islands, shadows, font).

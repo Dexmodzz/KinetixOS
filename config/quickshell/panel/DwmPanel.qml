@@ -10,6 +10,12 @@ PanelWindow {
     id: root
 
     signal popupRequested(var panelWindow, string popupId)
+    signal settingsSectionRequested(var panelWindow, string section)
+    function updateCenterAnchorX() {
+        const point = updateCenterIndicator.mapToGlobal(updateCenterIndicator.width / 2, 0);
+        const screenX = root.screen && root.screen.x !== undefined ? root.screen.x : 0;
+        return point.x - screenX;
+    }
 
     function batteryIcon(percent, status) {
         if (status.toLowerCase() === "charging") {
@@ -28,9 +34,9 @@ PanelWindow {
         return "󰂎";
     }
 
-    property var desktopUpdateModel: null
     required property var state
     required property var clock
+    required property var updateCenterModel
     required property var networkModel
     required property var controlsModel
     required property var bluetoothModel
@@ -174,16 +180,65 @@ PanelWindow {
                         Layout.preferredHeight: Theme.pillHeight
                         outlined: !root.islands && !root.macLayout
 
-                        UiText {
-                            id: activeTitle
+                        Item {
+                            id: titleViewport
+
+                            property real titleOffset: 0
+                            readonly property real titleStartOffset: Math.min(
+                                0, titleViewport.width - activeTitle.implicitWidth)
+
                             anchors.fill: parent
                             anchors.leftMargin: Theme.pillHorizontalPadding
                             anchors.rightMargin: Theme.pillHorizontalPadding
-                            text: root.macLayout ? root.appName(root.state.activeWindowClass) : root.state.activeWindowTitle
-                            color: root.macLayout ? Theme.textStrong : root.islands ? Theme.textSecondary : Theme.text
-                            font.weight: root.macLayout ? Theme.styleFontWeightStrong : Font.Normal
-                            elide: Text.ElideRight
-                            verticalAlignment: Text.AlignVCenter
+                            clip: true
+
+                            UiText {
+                                id: activeTitle
+
+                                x: titleViewport.titleOffset
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Theme.reducedMotion ? titleViewport.width
+                                    : Math.max(titleViewport.width, implicitWidth)
+                                text: root.macLayout ? root.appName(root.state.activeWindowClass) : root.state.activeWindowTitle
+                                color: root.macLayout ? Theme.textStrong : root.islands ? Theme.textSecondary : Theme.text
+                                font.weight: root.macLayout ? Theme.styleFontWeightStrong : Font.Normal
+                                elide: Theme.reducedMotion ? Text.ElideRight : Text.ElideNone
+                                onTextChanged: {
+                                    const shouldScroll = !Theme.reducedMotion
+                                        && titleViewport.width > 0
+                                        && implicitWidth > titleViewport.width;
+                                    titleViewport.titleOffset = shouldScroll
+                                        ? titleViewport.titleStartOffset : 0;
+                                    if (shouldScroll) titleScroll.restart();
+                                    else titleScroll.stop();
+                                }
+                            }
+
+                            SequentialAnimation {
+                                id: titleScroll
+
+                                running: !Theme.reducedMotion && titleViewport.width > 0
+                                    && activeTitle.implicitWidth > titleViewport.width
+
+                                onRunningChanged: titleViewport.titleOffset = running
+                                    ? titleViewport.titleStartOffset : 0
+
+                                PropertyAction {
+                                    target: titleViewport
+                                    property: "titleOffset"
+                                    value: titleViewport.titleStartOffset
+                                }
+                                PauseAnimation { duration: 800 }
+
+                                NumberAnimation {
+                                    target: titleViewport
+                                    property: "titleOffset"
+                                    to: 0
+                                    duration: Math.min(6000, Math.max(1400,
+                                        (activeTitle.implicitWidth - titleViewport.width) * 16))
+                                    easing.type: Easing.InOutSine
+                                }
+                            }
                         }
                     }
 
@@ -243,6 +298,36 @@ PanelWindow {
                 }
             }
 
+            UtilityWidgetButton {
+                objectName: "calendarIndicator"
+                visible: root.panelSettingsModel.widgetEnabled("calendar")
+                kind: "calendar"
+                label: "Calendar"
+                onActivated: root.popupRequested(root, "calendar")
+            }
+            UtilityWidgetButton {
+                objectName: "weatherIndicator"
+                visible: root.panelSettingsModel.widgetEnabled("weather")
+                kind: "weather"
+                label: "Weather"
+                onActivated: root.popupRequested(root, "weather")
+            }
+
+            ShellButton {
+                id: updateCenterIndicator
+                objectName: "updateCenterIndicator"
+                visible: root.updateCenterModel.shouldShow()
+                leadingIcon: "../assets/update-center/dwm-update-center.png"
+                leadingIconSize: Theme.scaledSize(14)
+                label: root.updateCenterModel.totalUpdates > 0
+                    ? root.updateCenterModel.totalUpdates.toString() : ""
+                labelSpacing: 4
+                accessibleDescription: root.updateCenterModel.totalUpdates > 0
+                    ? root.updateCenterModel.totalUpdates.toString() + " updates available"
+                    : "Updates are current"
+                onActivated: root.popupRequested(root, "updatecenter")
+            }
+
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -282,23 +367,49 @@ PanelWindow {
                         }
                     }
 
-                    ShellButton {
-                        objectName: "desktopUpdateIndicator"
-                        visible: root.desktopUpdateModel !== null && (root.desktopUpdateModel.active
-                            || ["failed", "interrupted", "restart-required"].indexOf(root.desktopUpdateModel.status.state) >= 0
-                            || (root.desktopUpdateModel.status.state === "current" && !!root.desktopUpdateModel.status.operation))
-                        label: !root.desktopUpdateModel ? "" : root.desktopUpdateModel.active ? "Updating..."
-                            : root.desktopUpdateModel.status.state === "current" ? "Updated"
-                            : root.desktopUpdateModel.status.state === "restart-required" ? "Logout required" : "Update needs attention"
-                        enabled: root.desktopUpdateModel !== null && !root.desktopUpdateModel.progressPending
-                        onActivated: root.desktopUpdateModel.showProgress()
-                    }
-
                     RunningAppsArea { desktopState: root.state }
 
                     Loader {
                         active: root.primaryPanel
                         sourceComponent: TrayArea {}
+                    }
+
+                    PanelPill {
+                        id: keyboardPill
+                        visible: root.panelSettingsModel.widgetEnabled("keyboard-layout")
+                            && root.state.keyboardGroupCount > 1
+                        Layout.preferredWidth: keyboardLabel.implicitWidth + Theme.compactWidgetHorizontalPadding * 2
+                        Layout.preferredHeight: Theme.compactWidgetSize
+                        hovered: keyboardMouse.containsMouse
+
+                        UiText {
+                            id: keyboardLabel
+                            anchors.centerIn: parent
+                            text: root.state.keyboardLabel(root.state.keyboardGroup)
+                            color: Theme.textStrong
+                            font.pixelSize: Theme.panelFontSize
+                        }
+
+                        MouseArea {
+                            id: keyboardMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                            onClicked: function(mouse) {
+                                if (mouse.button === Qt.RightButton) {
+                                    root.settingsSectionRequested(root, "input");
+                                } else if (mouse.button === Qt.MiddleButton) {
+                                    root.state.setKeyboardLayout(0);
+                                } else {
+                                    root.state.cycleKeyboardLayout(1);
+                                }
+                            }
+                            onWheel: function(wheel) {
+                                root.state.wheelKeyboardLayout(wheel.angleDelta.y);
+                                wheel.accepted = true;
+                            }
+                        }
                     }
 
                     PanelPill {
@@ -502,6 +613,15 @@ PanelWindow {
         anchorItem: batteryPill
         label: root.powerModel.batteryPercent.toString() + "% - " + root.powerModel.batteryStatus
         anchorY: Theme.panelWindowHeight
+        rightAligned: true
+    }
+
+    PanelTooltip {
+        visible: keyboardPill.visible && keyboardMouse.containsMouse
+        anchorWindow: root
+        anchorItem: keyboardMouse
+        label: root.state.keyboardSummary() + " - click: next layout, right-click: input settings"
+        anchorY: Theme.panelHeight
         rightAligned: true
     }
 

@@ -172,3 +172,121 @@ fi
 # the host policy's existing label and does not alter that policy.
 
 printf 'Fedora-only platform contract: PASS\n'
+
+# Exercise the actual optional-install block without enabling repositories or
+# installing packages. Extras must follow approved repository setup, while
+# declined or failed setup must still allow the other desktop extras.
+awk '
+    /^if install_optional_profile; then$/ && !done { capture = 1 }
+    capture { print }
+    capture && /^fi$/ { capture = 0; done = 1 }
+' "$repo/install.sh" >"$work/optional-install.sh"
+# The extracted installer block consumes these variables and mock functions.
+# shellcheck disable=SC2034,SC2329
+for approval in true false failed; do
+	(
+		FEDORA_GAMING_REPOS_APPROVED=$approval
+		[[ $approval != failed ]] || FEDORA_GAMING_REPOS_APPROVED=true
+		repo_ready=false
+		install_optional_profile() { return 0; }
+		fedora_gaming_profile() { return 0; }
+		info() { :; }
+		warn() { :; }
+		ok() { :; }
+		configure_fedora_gaming_repositories() {
+			[[ $approval != failed ]] || return 1
+			repo_ready=true
+		}
+		configure_fedora_gamemode_access() { :; }
+		dwm_install_available_package_profile() {
+			if [[ $1 == optional ]]; then
+				printf 'optional:%s\n' "$repo_ready"
+			fi
+		}
+		# shellcheck source=/dev/null
+		source "$work/optional-install.sh"
+	) >"$work/optional-$approval"
+	expected=false
+	[[ $approval != true ]] || expected=true
+	grep -Fx "optional:$expected" "$work/optional-$approval"
+done
+printf 'Optional desktop packages follow approved repository setup: PASS\n'
+
+# Run the real repository setup with command mocks: no supported release may
+# request a COPR or its plugin.
+for name in fedora_numeric_release enable_rpmfusion_repositories \
+	configure_fedora_gaming_repositories; do
+	awk -v start="$name() {" '
+        $0 == start { capture = 1 }
+        capture { print }
+        capture && /^}$/ { exit }
+    ' "$repo/install.sh"
+done >"$work/gaming-repositories.sh"
+# shellcheck disable=SC2034,SC2329
+for release in 44 45; do
+	(
+		DISTRO_ID=fedora INSTALL_PROFILE=full ARCH=x86_64
+		FEDORA_GAMING_REPOS_APPROVED=true
+		info() { :; }
+		ok() { :; }
+		warn() { printf '%s\n' "$*" >&2; }
+		rpm() {
+			[[ $1 != -q ]] || return 1
+			printf '%s\n' "$release"
+		}
+		sudo() { printf '%s\n' "$*"; }
+		# shellcheck source=/dev/null
+		source "$work/gaming-repositories.sh"
+		configure_fedora_gaming_repositories
+	) >"$work/gaming-$release"
+	grep -F "rpmfusion-nonfree-release-$release.noarch.rpm" "$work/gaming-$release"
+	if grep -F copr "$work/gaming-$release"; then
+		exit 1
+	fi
+done
+printf 'Release-aware gaming repository setup: PASS\n'
+
+# Exercise the installer's real component-profile block, rather than only its
+# aggregate summary. Package transactions and optional downloads stay mocked.
+awk '
+    /^install_recommended_profile\(\) \{/ { capture = 1 }
+    capture { print }
+    capture && /^}$/ { exit }
+' "$repo/install.sh" >"$work/recommended-function.sh"
+awk '
+    /^if install_recommended_profile; then$/ && !done { capture = 1 }
+    capture { print }
+    capture && /^fi$/ { capture = 0; done = 1 }
+' "$repo/install.sh" >"$work/recommended-install.sh"
+mkdir -p "$work/recommended-fixture/scripts"
+printf '#!/bin/sh\nexit 0\n' >"$work/recommended-fixture/scripts/dwm-quickshell-version-check"
+chmod +x "$work/recommended-fixture/scripts/dwm-quickshell-version-check"
+# shellcheck disable=SC2034,SC2329
+for release in 44 45; do
+	for installer_profile in core recommended full; do
+		(
+			VERSION_ID=$release INSTALL_PROFILE=$installer_profile DISTRO_FAMILY=fedora
+			REPO_DIR=$work/recommended-fixture
+			# The shared helper is linted separately; keep fixture-local mock scopes.
+			# shellcheck source=/dev/null
+			source "$repo/scripts/dwm-packages.sh"
+			info() { :; }
+			ok() { :; }
+			warn() { :; }
+			err() { printf '%s\n' "$*" >&2; }
+			install_packages() { printf '%s\n' "$@"; }
+			dwm_install_available_package_profile() { :; }
+			install_nordic_gtk_theme() { :; }
+			# shellcheck source=/dev/null
+			source "$work/recommended-function.sh"
+			# shellcheck source=/dev/null
+			source "$work/recommended-install.sh"
+		) >"$work/recommended-$release-$installer_profile"
+		if [[ $installer_profile == core ]]; then
+			if grep -Fx Thunar "$work/recommended-$release-$installer_profile"; then exit 1; fi
+		else
+			[[ $(grep -Fxc Thunar "$work/recommended-$release-$installer_profile") == 1 ]]
+		fi
+	done
+done
+printf 'Actual recommended/full installer component transactions include Thunar: PASS\n'

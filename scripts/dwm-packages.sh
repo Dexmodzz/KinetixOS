@@ -1,11 +1,30 @@
 #!/usr/bin/env bash
 # Shared package capability map for KinetixOS installers and diagnostics.
 
+# Resolve the image override first, then installer detection, then host identity.
+dwm_fedora_release() {
+	if [[ -n ${DWM_IMAGE_FEDORA_RELEASE:-} ]]; then
+		printf '%s\n' "$DWM_IMAGE_FEDORA_RELEASE"
+	elif [[ -n ${VERSION_ID:-} ]]; then
+		printf '%s\n' "$VERSION_ID"
+	else
+		(
+			# shellcheck disable=SC1091
+			source /etc/os-release
+			printf '%s\n' "${VERSION_ID:-}"
+		)
+	fi
+}
+
 dwm_packages() {
 	local family=$1
 	local profile=$2
 
 	case "$family:$profile" in
+	fedora:provider-policy)
+		# package, virtual capability, alternative executable commands
+		printf '%s\n' $'power-profiles-daemon\tppd-service\t-' $'xorg-x11-server-Xorg\txserver\tXorg,Xlibre'
+		;;
 	fedora:build)
 		printf '%s\n' \
 			gcc make pkgconf-pkg-config libX11-devel libXft-devel \
@@ -16,10 +35,10 @@ dwm_packages() {
 		dwm_packages "$family" build
 		printf '%s\n' quickshell python3 dbus-daemon util-linux procps-ng \
 			xorg-x11-server-Xvfb xdotool xprop xrandr xset xsettingsd \
-			jq inotify-tools gawk google-noto-sans-fonts
+			jq inotify-tools gawk google-noto-sans-fonts setxkbmap xkbcomp xmodmap xinput xwininfo
 		;;
 	fedora:image-build)
-		printf '%s\n' xorriso rsync squashfs-tools-ng isomd5sum python3-pillow fontconfig google-noto-sans-fonts
+		printf '%s\n' xorriso mtools rsync squashfs-tools-ng isomd5sum diffutils python3-pillow fontconfig google-noto-sans-fonts
 		;;
 	fedora:image-factory)
 		dwm_packages "$family" image-build
@@ -31,7 +50,7 @@ dwm_packages() {
 		;;
 	fedora:image-desktop)
 		# Dedicated image defaults; existing-system installs retain user choices.
-		printf '%s\n' brave-origin
+		printf '%s\n' brave-origin fastfetch python3-libdnf5
 		;;
 	fedora:media)
 		printf '%s\n' celluloid mpv sxiv python3 desktop-file-utils
@@ -40,17 +59,24 @@ dwm_packages() {
 		printf '%s\n' xorg-x11-server-Xorg xorg-x11-xinit xrandr xset xsetroot xinput setxkbmap xkbset
 		;;
 	fedora:runtime-required)
-		printf '%s\n' dbus-x11 curl git procps-ng psmisc unzip util-linux xclip xdotool xprop xdg-utils
+		# Fedora packages systemd-timesyncd.service in systemd-udev.
+		printf '%s\n' systemd-udev dbus-x11 curl git procps-ng psmisc unzip util-linux xclip xdotool xprop xdg-utils
+		dwm_packages "$family" keyring
+		;;
+	fedora:keyring)
+		# The daemon alone cannot unlock the login keyring through PAM.
+		printf '%s\n' gnome-keyring gnome-keyring-pam
 		;;
 	fedora:desktop)
-		# Fedora 44 publishes the compatible Quickshell snapshot in its official
+		# Fedora 44 and 45 publish the compatible Quickshell snapshot in its official
 		# fedora/updates repositories. It is required and belongs in the strict
 		# desktop transaction; the Fedora package-map check proves availability.
 		printf '%s\n' \
-			quickshell picom python3 feh dex-autostart mate-polkit xsettingsd bubblewrap libseccomp \
+			quickshell Thunar picom python3 feh dex-autostart mate-polkit xsettingsd bubblewrap libseccomp \
 			alsa-utils brightnessctl dbus-tools inotify-tools jq pulseaudio-utils pipewire pavucontrol \
 			pipewire-pulseaudio wireplumber libnotify light-locker xorg-x11-drv-libinput \
-			bluez blueman playerctl upower power-profiles-daemon flatpak xdg-desktop-portal-gtk
+			bluez blueman playerctl upower power-profiles-daemon flatpak xdg-desktop-portal-gtk \
+			nm-connection-editor
 		;;
 	fedora:system-management)
 		printf '%s\n' \
@@ -64,12 +90,18 @@ dwm_packages() {
 		# Dependencies introduced after the initial installation that the supported
 		# source-checkout synchronization path must reconcile for existing systems.
 		printf '%s\n' xsettingsd xkbset bubblewrap libseccomp
+		dwm_packages "$family" wifi
+		dwm_packages "$family" keyring
+		;;
+	fedora:wifi)
+		# Explicit image/update contract; do not depend on weak RPM dependencies.
+		printf '%s\n' NetworkManager NetworkManager-wifi wpa_supplicant wireless-regdb
 		;;
 	fedora:desktop-optional)
 		printf '%s\n' \
-			Thunar gvfs gvfs-smb tumbler thunar-archive-plugin file-roller \
-			xdg-user-dirs gnome-keyring gnome-keyring-pam NetworkManager \
-			rsync
+			gvfs gvfs-smb tumbler thunar-archive-plugin file-roller \
+			xdg-user-dirs rsync
+		dwm_packages "$family" wifi
 		;;
 	fedora:gaming)
 		if [[ ${ARCH:-$(uname -m)} == x86_64 ]]; then
@@ -90,9 +122,11 @@ dwm_packages() {
 		;;
 	fedora:theme-gtk)
 		printf '%s\n' \
-			arc-theme adw-gtk3-theme numix-gtk-theme \
-			yaru-gtk3-theme yaru-gtk4-theme deepin-gtk-theme \
-			bluebird-gtk3-theme
+			arc-theme adw-gtk3-theme yaru-gtk3-theme yaru-gtk4-theme bluebird-gtk3-theme
+		# Retired Fedora 45 RPMs remain available to Fedora 44 images/installers.
+		if [[ $(dwm_fedora_release) != 45 ]]; then
+			printf '%s\n' numix-gtk-theme deepin-gtk-theme
+		fi
 		;;
 	fedora:theme-optional)
 		printf '%s\n' qt6ct qt5ct
@@ -166,9 +200,9 @@ dwm_install_package_profile() {
 
 	while IFS= read -r package; do
 		[[ -n $package ]] || continue
-		if [[ $package == power-profiles-daemon ]] && dwm_power_profiles_provider_installed; then
+		if dwm_package_provider_installed "$package"; then
 			printf '%s\n' \
-				'Retaining installed Power Profiles provider (ppd-service); skipping power-profiles-daemon.' >&2
+				"Retaining installed provider; skipping $package." >&2
 			continue
 		fi
 		packages+=("$package")
@@ -181,9 +215,19 @@ dwm_install_package_profile() {
 	install_packages "${packages[@]}"
 }
 
-dwm_power_profiles_provider_installed() {
-	command -v rpm >/dev/null 2>&1 &&
-		rpm -q --whatprovides ppd-service >/dev/null 2>&1
+dwm_package_provider_installed() {
+	local package=$1 candidate capability commands command
+	local -a alternatives=()
+	while IFS=$'\t' read -r candidate capability commands; do
+		[[ $candidate == "$package" ]] || continue
+		IFS=, read -r -a alternatives <<<"$commands"
+		for command in "${alternatives[@]}"; do
+			[[ $command == - ]] || { command -v "$command" >/dev/null 2>&1 && return 0; }
+		done
+		command -v rpm >/dev/null 2>&1 && rpm -q --whatprovides "$capability" >/dev/null 2>&1
+		return $?
+	done < <(dwm_packages fedora provider-policy)
+	return 1
 }
 
 dwm_install_available_package_profile() {

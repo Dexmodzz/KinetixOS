@@ -379,6 +379,34 @@ THEME_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/kinetixos/theme-env.sh"
 # shellcheck disable=SC1090
 [ -f "$THEME_ENV" ] && . "$THEME_ENV"
 
+# Share custom installation data roots with GTK, the shell and D-Bus apps.
+data_updater=$(command -v dwm-desktop-update 2>/dev/null || :)
+# dwm execs this user-data script directly. Its executable identifies the
+# installation even when the display manager did not add PREFIX/bin to PATH.
+session_executable=$(readlink "/proc/$PPID/exe" 2>/dev/null || :)
+session_executable=${session_executable%" (deleted)"}
+case $session_executable in
+*/bin/dwm)
+	if [ -x "${session_executable%/*}/dwm-desktop-update" ]; then
+		data_updater=${session_executable%/*}/dwm-desktop-update
+		# Descendant shell/settings helpers must select this installation too.
+		case $PATH in
+		"${session_executable%/*}:"*) ;;
+		*)
+			PATH=${session_executable%/*}:$PATH
+			export PATH
+			;;
+		esac
+	fi
+	;;
+esac
+if [ -n "$data_updater" ] && session_data_dirs=$("$data_updater" data-directories 2>/dev/null); then
+	XDG_DATA_DIRS=$session_data_dirs
+	export XDG_DATA_DIRS
+fi
+XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
+export XDG_DATA_DIRS
+
 # Make a connected external monitor the only, primary display before the shell
 # and applications start, even when the laptop lid is closed at login.
 hdmi_watch=dwm-hdmi-watch
@@ -448,7 +476,7 @@ if command -v systemctl >/dev/null 2>&1; then
 	{
 		systemctl --user unset-environment WAYLAND_DISPLAY
 		systemctl --user import-environment \
-			DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP DESKTOP_SESSION \
+			DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP DESKTOP_SESSION XDG_DATA_DIRS \
 			XDG_SESSION_TYPE QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME \
 			XCURSOR_THEME XCURSOR_SIZE
 	} &
@@ -458,7 +486,7 @@ if command -v dbus-update-activation-environment >/dev/null 2>&1; then
 	{
 		dbus-update-activation-environment WAYLAND_DISPLAY=
 		dbus-update-activation-environment --systemd \
-			DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP DESKTOP_SESSION \
+			DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP DESKTOP_SESSION XDG_DATA_DIRS \
 			XDG_SESSION_TYPE QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME \
 			XCURSOR_THEME XCURSOR_SIZE
 	} 2>/dev/null &
@@ -466,6 +494,12 @@ if command -v dbus-update-activation-environment >/dev/null 2>&1; then
 fi
 [ -z "$systemctl_import_pid" ] || wait "$systemctl_import_pid"
 [ -z "$dbus_import_pid" ] || wait "$dbus_import_pid"
+
+# An older updater cannot stage this rule migration. Complete that first upgrade
+# at login, preserving a recovery copy and the live configuration directory.
+if command -v dwm-migrate-update-center-window-rule >/dev/null 2>&1; then
+	dwm-migrate-update-center-window-rule || true
+fi
 
 # Start Quickshell before XDG autostart applications, then wait for the tray IPC
 # endpoint before activating the rest of the graphical session.
@@ -490,7 +524,7 @@ if [ -f "$QUICKSHELL_CONFIG" ]; then
 		quickshell_compatible=1
 		start_managed_quickshell "$QUICKSHELL_CONFIG"
 	else
-		printf '%s\n' 'kinetixos: compatible Quickshell 0.3.0 or Fedora 44 snapshot is required' >&2
+		printf '%s\n' 'kinetixos: compatible Quickshell 0.3.0 or Fedora 44/45 snapshot is required' >&2
 	fi
 	if [ "$quickshell_compatible" -eq 1 ]; then
 		wait_for_quickshell_tray "$QUICKSHELL_CONFIG" || true
@@ -539,6 +573,8 @@ if command -v picom >/dev/null 2>&1; then
 	"$picom_helper" start >/dev/null 2>&1 &
 fi
 
+# Only freshly provisioned images have a pending initial package update.
+start_detached dwm-initial-update --watch
 # dwm root-window status publisher for Quickshell's event-driven panel.
 start_detached_display_command_once dwm-status
 
@@ -558,6 +594,18 @@ start_detached_once dwm-lock-watch "$lock_watch"
 # server and holds a per-display lock, so it is started on every session
 # instead of being skipped when a stale process from an old session exists.
 start_detached "$hdmi_watch"
+
+# Offer an AI diagnosis when one of the user's programs crashes. It reads the
+# crash-notifications-off switch itself, so turning it off needs no restart.
+crash_watch=dwm-crash-watch
+if ! command -v "$crash_watch" >/dev/null 2>&1; then
+	case $0 in
+	*/*)
+		crash_watch=${0%/*}/dwm-crash-watch
+		;;
+	esac
+fi
+start_detached_display_command_once "$crash_watch"
 
 # Polkit authentication agent (try common agents)
 for agent in \

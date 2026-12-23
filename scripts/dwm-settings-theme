@@ -215,8 +215,11 @@ directory_path_ready() {
 	[[ -d $probe && ! -L $probe && -w $probe && -x $probe ]]
 }
 
+last_current_snapshot=
+
 mutation_ready() {
 	local parent probe snapshot managed_snapshot target path mode
+	last_current_snapshot=
 	[[ -x $appearance_helper && -x $apply_helper ]] || return 1
 	directory_path_ready "$runtime_base" true || return 1
 	directory_path_ready "$runtime_dir" true || return 1
@@ -263,6 +266,7 @@ mutation_ready() {
 	done
 	snapshot=$(current_snapshot) || return 1
 	snapshot_source_is_safe "$snapshot" || return 1
+	last_current_snapshot=$snapshot
 	managed_snapshot=$(snapshot_for "$managed_themes_file" "$managed_themes_file") || return 1
 	snapshot_source_is_safe "$managed_snapshot" || return 1
 	theme_source_structure_is_mutable || return 1
@@ -279,8 +283,11 @@ personalization_ready() {
 	local snapshot target
 	mutation_ready || return 1
 	validate_personalization_config || return 1
-	snapshot=$(current_snapshot) || return 1
-	snapshot_source_is_safe "$snapshot" || return 1
+	snapshot=$last_current_snapshot
+	if [[ -z $snapshot ]]; then
+		snapshot=$(current_snapshot) || return 1
+		snapshot_source_is_safe "$snapshot" || return 1
+	fi
 	target=$(snapshot_active_theme "$snapshot")
 	[[ $target != none ]] || target=$(snapshot_resolved_theme "$snapshot")
 	valid_theme_name "$target" || return 1
@@ -614,6 +621,7 @@ integration_path_list_for() {
 		"$integration_config_home/qt6ct/qt6ct.conf"
 		"$integration_config_home/kinetixos/personalization.conf"
 		"$integration_config_home/kinetixos/xsettingsd.conf"
+		"$integration_config_home/kitty/kitty.conf.kinetixos.bak"
 	)
 }
 
@@ -627,13 +635,20 @@ integration_path_list_for_count() {
 		# upgrade so an active preview or interrupted transaction can recover.
 		unset 'integration_paths[11]'
 		unset 'integration_paths[12]'
+		unset 'integration_paths[13]'
 		;;
 	12)
 		# Personalization transactions created before managed XSETTINGS
 		# support did not journal the final xsettingsd configuration path.
 		unset 'integration_paths[12]'
+		unset 'integration_paths[13]'
 		;;
-	13) ;;
+	13)
+		# Transactions created before the Kitty migration did not journal its
+		# one-time kitty.conf backup.
+		unset 'integration_paths[13]'
+		;;
+	14) ;;
 	*) return 1 ;;
 	esac
 }

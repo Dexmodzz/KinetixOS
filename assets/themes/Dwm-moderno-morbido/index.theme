@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Dwm-moderno-morbido
+Comment=kinetixos moderno-morbido application palette
+
+[X-GNOME-Metatheme]
+GtkTheme=Dwm-moderno-morbido
