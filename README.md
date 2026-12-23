@@ -9,7 +9,7 @@
   </p>
 </div>
 
-KinetixOS is a complete, lightweight desktop for Fedora Linux. Windows arrange
+KinetixOS is a complete, lightweight Distro for Fedora Linux. Windows arrange
 themselves automatically, everything is one keystroke away, and the panel,
 Control Center and Settings cover the daily tasks without editing files.
 
