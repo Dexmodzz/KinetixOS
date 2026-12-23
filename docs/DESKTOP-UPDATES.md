@@ -10,10 +10,12 @@ continue to manage the Quickshell application and other RPM packages.
 Opening System checks once, with a five-minute cache. **Check again** bypasses
 that cache. **Update desktop** previews the operation and missing required
 packages; **Confirm update** starts it. System-file installation asks for
-administrator authorization through polkit once for the whole update. The
-installed helper retains that operation's approval through preparation,
-installation, completion, and any immediate cleanup. It does not save your
-password. A later update or explicit recovery starts with a new approval.
+administrator authorization once for the whole update. Existing non-interactive
+sudo authorization is reused when available; otherwise polkit asks for approval.
+The installed helper retains that operation's authorization through preparation,
+installation, completion, and any immediate cleanup. It does not save passwords,
+change sudo policy or its configured credential timeout. Later updates and explicit
+recovery check authorization again, reusing an existing grant when possible.
 Settings closes when the administrator request starts so its always-on-top window cannot hide the
 password dialog. The separate **Desktop update** window appears after the initial
 authorization dialog finishes, so it cannot cover the password prompt. It remains open through shell
@@ -34,6 +36,66 @@ interrupted or completed work. Progress updates automatically as the saved opera
 the update log location during active and failed operations. No background polling runs while
 idle.
 
+## Panel Update Center
+
+Click the update icon beside the clock to open the Update Center popup beneath
+that icon. Its card sizes to its content and stays within the active screen.
+In its Settings tab, enable **Float update terminal** and Save to float the next
+update or recovery terminal. This preference never changes the Update Center
+window itself. Existing preferences without a window mode default to tiled
+terminals; saved modes are preserved and now apply to terminals. Escape or a
+click outside the card closes the popup. It lists
+Fedora packages, the managed desktop, and optional Flatpak and mise providers.
+Expand a provider to inspect its available updates, then choose **Update** for
+that provider. Updates run in a dedicated terminal using the saved mode; closing the panel
+leaves the operation running. **Progress** reopens the separate desktop-update
+progress window while desktop work is active or needs attention. Read the terminal
+result and press a key to close it. Interrupted work retains recovery guidance
+instead of claiming success.
+Fedora updates run the installed DNF5 directly in that terminal, with its full
+transaction plan, download progress, package/scriptlet output, and confirmation
+prompt. Existing sudo authorization is reused; otherwise sudo prompts in the
+terminal. No automatic Yes option is supplied. Declining confirmation or a normal command
+failure releases the Update Center slot after the terminal closes, without
+claiming the update succeeded. PackageKit provides read-only
+update discovery, and an existing PackageKit operation must finish or be
+recovered before a new DNF transaction starts.
+
+Choosing **Recover** reattaches to desktop work that is still running. For an
+interrupted DNF update, it explicitly retries the normal DNF workflow under
+DNF's transaction lock, with a fresh plan and confirmation. This is not rollback
+or proof that the previous attempt succeeded. Recovery of an older PackageKit
+operation remains separate: it reconciles that exact operation and releases
+its retained handoff only after no active work remains. An unprovable previous
+outcome stays unknown. Operation
+changes and terminal exits are watched without continuous background polling.
+If an optional provider disappears while its operation is retained, its row stays
+visible with guidance to restore the tool, refresh Update Center, then choose
+**Recover** when needed.
+
+Refresh preferences control the periodic repository check and whether the panel
+icon remains visible when everything is current. Remote repositories provide no
+local change subscription, so they are checked at the configured interval.
+Connectivity changes use NetworkManager signals, including wired connections;
+reconnecting triggers a fresh check. Manual refresh remains available offline.
+An unavailable connectivity service does not prevent provider checks.
+
+The mise provider updates installed versions selected by the global configuration,
+preserving requested version ranges and minimum release-age settings. It does
+not upgrade inactive installations or force a new major version. The adapter uses
+[mise's configured-range upgrade behavior](https://mise.jdx.dev/cli/upgrade.html).
+Flatpak updates process system and user scopes separately and preserve recovery
+evidence when only one scope completes.
+
+Source installation and later desktop updates back up existing window rules
+before adding the Update Center window-mode and terminal floating/no-swallow rules. Login also
+performs this idempotent migration for the first upgrade from an older worker.
+Personal rules and unrelated settings remain intact. Symlinked and non-regular
+personal rule files are left unchanged and do not block the desktop update.
+The fresh-image initial package-update offer and mirror measurement continue
+through the existing
+[first-update workflow](INITIAL-UPDATE.md).
+
 ## Installation and compatibility
 
 Existing desktops must run the existing
@@ -46,17 +108,27 @@ directory can still install and verify a fixed official revision.
 
 The GUI preserves personal TOML files, application configuration, `.xinitrc`,
 and compile-time `config.h`. It replaces the project-managed Quickshell tree and
-the managed `config` and `scripts` data trees. If the data directory is also a
-Git checkout, the updater prepares and validates a fast-forwarded copy before
-replacing it. Unrelated files in that directory are retained. Development
-branches, tracked or untracked changes, ignored files inside `config` or
-`scripts`, linked worktrees, and divergent history are blocked
-with instructions to use the source workflow.
+the managed `config` and `scripts` data trees. A symlinked `${XDG_CONFIG_HOME:-$HOME/.config}/quickshell`
+stops the update; it must be a real directory. If the data directory is also a
+Git checkout, updating the installation does not depend on its branch, history,
+working-tree changes, ignored files, or worktree metadata. The updater builds a
+fixed official revision in an isolated directory. It refreshes the managed
+`config` and `scripts` trees while retaining Git metadata and unrelated files.
+The entire previous data tree, including local edits, untracked and ignored
+files, remains in the transaction's recovery backup. Git HEAD is not advanced;
+use a separate checkout for ongoing development to avoid mixing source work
+with managed installed files. An external source checkout is left untouched.
+Generated caches cannot block an update. Unsafe installation paths, failed
+validation, and authorization failures still require attention before replacing
+files; expand Details to read the reason.
 
-The installed manifest fixes the authorized system-file destinations, file
-types and modes, cursor link targets, and package capability list. An update
-that changes that contract stops before installation and asks for the source
-installer. This limits replacement to the existing managed installation.
+The installed manifest fixes the installation roots. Updates can add files in
+the desktop-owned namespaces for dwm-prefixed commands/helpers, `kinetixos-release`, Dwm themes and
+Qt palettes, Capitaine cursors, and KinetixOS licenses. They can also remove
+retired files that still match the old receipt. Unmanaged file collisions,
+unsafe paths and modes, and modified retired files stop the transaction before
+replacement. New cursor aliases must resolve to a regular payload file in the same directory;
+escaping, missing, and cyclic targets are rejected.
 Administrator approval permits new contents at those destinations, including
 the dwm session binary, commands, privileged helpers, and shared assets. The
 button replaces changed system files and records their new hashes after
@@ -67,14 +139,29 @@ these managed paths; the helper does not independently attest their source.
 Authorization carries the prepared archive's digest and
 confirmed revision; the root-owned copy must match both before installation,
 preventing archive substitution while the authorization prompt is open.
-Missing system directories also require that installer
-and are not offered as automatic file repairs. Compiler overrides (`CC`,
+Missing directories for new files are created with root ownership and mode
+0755 after checking their ancestors. Rollback restores removed files and deletes
+new files; empty directories may remain. Compiler overrides (`CC`,
 `CFLAGS`, `CPPFLAGS`, and `LDFLAGS`) supplied to the updater are carried into its
 worker and passed to the build.
 Unsafe installed file modes or modified user-owned system files require the
 source installer; recovery never restores special or writable mode bits.
-Missing known build/source-update packages can be installed after confirmation;
-the package manager owns its transaction and package locks.
+The confirmed update can install missing build/source-update packages from the
+new release's package map, including changed dependency lists. The helper accepts
+only RPM names, binds the list to the reserved operation, and checks that the
+staged manifest matches it. The package manager owns its transaction and locks;
+desktop rollback does not remove installed packages.
+
+### Upgrading an older updater
+
+Older installed updaters reject any change to the system file list, including
+new GTK/Qt themes, before they can install this fix. Bootstrap once using the
+complete [source update procedure](src/content/install.md#source-updates-and-recovery),
+then use Settings for future updates.
+A failed preparation reporting `Preparation canceled; no system files were
+replaced` has already released its reservation. If the status instead requires
+recovery, complete that recovery before source installation. The GUI never
+bypasses the installed privileged helper by elevating a repository copy.
 
 When the dwm executable changes, **Installed - log out to finish** means the
 files are verified but the running session still uses the previous executable.
@@ -136,7 +223,7 @@ dwm-desktop-update status
 dwm-desktop-update recover OPERATION_ID
 ```
 
-Recovery requests administrator authorization once to restore the system files and
+Recovery reuses existing authorization or requests approval once to restore the system files and
 restores the managed user directories from the recorded copies. It refuses to
 replace a newer installation or user files changed after the interruption.
 Save conflicting changes separately before recovery; do not reset or delete a

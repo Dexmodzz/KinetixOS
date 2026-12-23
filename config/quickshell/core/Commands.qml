@@ -96,6 +96,16 @@ Singleton {
         return powerHelperCommand("session-action", [action]);
     }
 
+    function agentCommand(action, args) {
+        return helperCommand("dwm-agent", action, args, true);
+    }
+
+    function agentTerminalCommand(action, args) {
+        const hold = '\"$@\"; status=$?; printf "\\nAI assistant exited with status %s. Press Enter to close..." "$status"; read -r reply; exit "$status"';
+        const command = ["sh", "-c", hold, "dwm-agent-terminal"].concat(agentCommand(action, args));
+        return helperCommand("dwm-terminal", "-e", command, true);
+    }
+
     function defaultsHelperCommand(action, args) {
         return helperCommand("dwm-default-apps", action, args, true);
     }
@@ -144,6 +154,10 @@ Singleton {
         return helperCommand("dwm-settings-wallpaper", action, args, true);
     }
 
+    function settingsWallpaperCycleCommand(action, args) {
+        return helperCommand("dwm-wallpaper-cycle", action, args, true);
+    }
+
     function settingsFontCommand(action, args) {
         return helperCommand("dwm-settings-font", action, args, true);
     }
@@ -166,5 +180,13 @@ Singleton {
 
     function accessibilitySettingsCommand(action, args) {
         return helperCommand("dwm-accessibility-settings", action, args, true);
+    }
+
+    function updateCenterCommand(action, args) {
+        return helperCommand("dwm-update-center", action, args, true);
+    }
+
+    function updateCenterSettingsCommand(action, args) {
+        return helperCommand("dwm-update-center-settings", action, args, true);
     }
 }

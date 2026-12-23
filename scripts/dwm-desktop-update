@@ -373,7 +373,7 @@ def trusted_installation(manifest_path):
 
 def record_system(args):
     source = Path(args.source_dir).resolve()
-    stage = Path(args.destdir) if args.destdir else Path("/")
+    stage = Path(args.destdir).resolve() if args.destdir else Path("/")
     layout = {key: str(Path(getattr(args, key)).absolute()) for key in ("prefix", "manprefix", "xsessions", "datadir")}
     prefix = Path(layout["prefix"])
     files = [prefix / "bin" / name for name in ["dwm", *args.commands]]
@@ -383,10 +383,32 @@ def record_system(args):
     for theme in sorted((source / "assets/cursors").glob("Capitaine-Cursors*")):
         files += [Path(layout["datadir"]) / "icons" / theme.name / path.relative_to(theme)
                   for path in theme.rglob("*") if path.is_file() or path.is_symlink()]
+    files += [Path(layout["datadir"]) / "themes" / path.relative_to(source / "assets/themes")
+              for theme in (source / "assets/themes").glob("Dwm-*")
+              for path in theme.rglob("*") if path.is_file()]
+    files += [Path(layout["datadir"]) / backend / "colors" / (theme.name + ".conf")
+              for theme in (source / "assets/themes").glob("Dwm-*")
+              for backend in ("qt5ct", "qt6ct")]
     manifest = {"schema": 1, "source": SOURCE, "revision": source_revision(source),
                 "layout": layout, "packages": sorted(set(args.packages)),
                 "files": {str(path): fingerprint(stage / str(path).lstrip("/")) for path in sorted(files)}}
     target = stage / str(prefix / "share/kinetixos/desktop-install.json").lstrip("/")
+    if stage == Path("/") and target.exists():
+        try:
+            trusted_installation(target)
+        except RuntimeError:
+            if os.geteuid() == 0 or target.stat().st_uid != os.getuid() or target.stat().st_mode & 0o022:
+                raise
+
+        previous = read_json(target)
+        # A source reinstall can have an older command list. Keep ownership of
+        # surviving managed files without blessing any local content changes.
+        if isinstance(previous, dict) and isinstance(previous.get("files"), dict):
+            for name, record in previous["files"].items():
+                if name not in manifest["files"] and os.path.lexists(name):
+                    manifest["files"][name] = record
+
+
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
     os.chmod(target.parent, 0o755)
     write_json(target, manifest)
@@ -497,6 +519,19 @@ def save_status(state_dir, value, **changes):
 class PrivilegedSession:
     """One elevated helper, never a stored password or reusable global grant."""
     def __init__(self, helper, operation, generation, revision, mode="update"):
+        sudo = shutil.which("sudo")
+        if sudo:
+            try:
+                test_sudo = subprocess.run([sudo, "-n", "true"], capture_output=True, timeout=10)
+                if test_sudo.returncode == 0:
+                    self.command = [sudo, "-n", str(helper), "session", mode, operation, generation, revision]
+                    self.process = None
+                    self.buffer = b""
+                    self.started = False
+                    self.broken = False
+                    return
+            except (OSError, subprocess.TimeoutExpired):
+                pass
         self.command = ["/usr/bin/pkexec", str(helper), "session", mode, operation, generation, revision]
         self.process = None
         self.buffer = b""
@@ -588,11 +623,12 @@ class PrivilegedSession:
 
 def authorize(state, value, privileged, action, *arguments, timeout=60):
     labels = {"begin": "prepare the desktop update", "dependencies": "install required packages",
+              "packages": "install updated required packages",
               "apply": "install desktop files", "rollback": "recover the desktop update",
               "complete": "finish the desktop transaction"}
     first = not privileged.started
     save_status(state, value, authorization=action if first else "",
-                detail=("Administrator authorization: " + labels[action] + ". Settings closes to reveal the password dialog."
+                detail=("Administrator authorization: " + labels[action] + "."
                         if first else "Using this update's authorization to " + labels[action] + "."))
     try:
         privileged.start()
@@ -629,37 +665,6 @@ def recover_status(state):
         save_status(state, value, state="interrupted", percent=-1, canUpdate=False,
                     detail="The desktop update was interrupted. Review the saved log and recovery instructions before retrying.")
     return value
-
-
-def checkout_reason(path, runner=None):
-    runner = runner or run
-    if not os.path.lexists(path / ".git"):
-        return ""
-    if not (path / ".git").is_dir() or (path / ".git").is_symlink():
-        return "This installation uses a Git worktree. Update it with the source installer."
-    if runner(["git", "-C", path, "branch", "--show-current"]) != "main":
-        return "Local source is on a development branch. Switch to a clean main checkout before updating."
-    if (runner(["git", "-C", path, "status", "--porcelain", "--untracked-files=all"])
-            or runner(["git", "-C", path, "ls-files", "--others", "--ignored", "--exclude-standard", "--", "config", "scripts"])):
-        return "Local source has changes. Save or resolve them before updating."
-    return ""
-
-
-def checkout_ancestry_reason(path, revision):
-    if not (path / ".git").exists():
-        return ""
-    with tempfile.TemporaryDirectory(prefix="desktop-ancestry-") as temporary:
-        repository = Path(temporary)
-        run(["git", "init", "--bare", repository])
-        run(["git", "-C", repository, "fetch", "--no-tags", path, "HEAD:refs/heads/local"])
-        run(["git", "-C", repository, "fetch", "--no-tags", SOURCE, revision + ":refs/heads/upstream"], timeout=30)
-        try:
-            run(["git", "-C", repository, "merge-base", "--is-ancestor", "refs/heads/local", "refs/heads/upstream"])
-        except CommandFailure as error:
-            if error.returncode != 1:
-                raise
-            return "Local source has divergent history. Use the source installer."
-    return ""
 
 
 def root_owned(path):
@@ -771,17 +776,6 @@ def check_bounded(force=False):
             if len(upstream) != 2 or not re.fullmatch(r"[0-9a-f]{40}", upstream[0]):
                 raise RuntimeError("Upstream returned an invalid desktop revision")
             value["available"] = upstream[0]
-            reason = checkout_reason(data)
-            checkout = Path(user.get("checkout") or str(data))
-            if not reason and checkout != data and checkout.exists():
-                reason = checkout_reason(checkout)
-            if not reason:
-                for path in dict.fromkeys((data, checkout)):
-                    reason = checkout_ancestry_reason(path, value["available"])
-                    if reason:
-                        break
-            if reason:
-                return save_status(state, value, state="blocked", detail=reason, checkedAt=int(time.time()))
             available = upstream[0] != value["installed"]
             repair = bool(value["changes"] or value["packages"])
             if not available and not repair and value["restart"] == "session":
@@ -879,6 +873,46 @@ def installed_worker(manifest_path):
     return worker
 
 
+def install_dependencies():
+    """Open a package-only repair without changing desktop update receipts or status."""
+    if not sys.stdin.isatty():
+        raise RuntimeError("Dependency repair requires an interactive terminal")
+    try:
+        with locked(paths()[2]):
+            if status_read(paths()[2])["state"] in ACTIVE | {"interrupted"}:
+                raise RuntimeError("Finish or recover the desktop update before repairing dependencies")
+            manifest_path, manifest = installation()
+            helper = Path(manifest["layout"]["prefix"]) / "libexec/kinetixos/dwm-desktop-update-root"
+            trusted_file(helper, executable=True)
+            authorization = ["/usr/bin/pkexec"]
+            try:
+                if subprocess.run(["/usr/bin/sudo", "-n", "true"], capture_output=True, timeout=10).returncode == 0:
+                    authorization = ["/usr/bin/sudo", "-n"]
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            repair_args = []
+            # Resolve user-selected terminals before elevation. Root never runs
+            # the user command; this hint only preserves that installation choice.
+            terminal_helper = Path(manifest["layout"]["prefix"]) / "bin/dwm-terminal"
+            if not terminal_helper.is_file() or not os.access(terminal_helper, os.X_OK):
+                terminal_helper = "dwm-terminal"
+            try:
+                terminal = subprocess.run([str(terminal_helper), "--print-command"],
+                                          capture_output=True, timeout=10)
+                if terminal.returncode == 0:
+                    repair_args = ["keep-terminal"]
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            print("Install missing desktop dependencies. Review and confirm DNF's package transaction.", flush=True)
+            # The privileged helper bounds each map/RPM/DNF operation. Wait for
+            # its final exit, including both transactions, so this lock cannot
+            # be released while a timed-out pkexec leaves package work behind.
+            run([*authorization, helper, "repair-dependencies", digest(manifest_path), *repair_args], timeout=None, capture=False)
+    except BlockingIOError as error:
+        raise RuntimeError("Desktop update is active; finish or recover it before repairing dependencies") from error
+
+
+
 def launch(expected):
     validate_update_paths()
     if not re.fullmatch(r"[0-9a-f]{40}", expected):
@@ -931,35 +965,67 @@ def copy_private_tree(source, destination, symlinks=True):
             shutil.copy2(child, target, follow_symlinks=not symlinks)
 
 
+def user_manifest(path):
+    if path.is_dir():
+        return tree_manifest(path)
+    # Root permissions have their own journal field and become private on swap.
+    record = fingerprint(path)
+    record.pop("mode", None)
+    return record
+
+
+def sync_user_path(path):
+    if path.is_dir():
+        sync_tree(path)
+    else:
+        sync_file(path)
+
+
+def private_mode(path):
+    return 0o700 if path.is_dir() else 0o600
+
+
 def prepare_user(source, operation):
     validate_update_paths()
     config, data, _ = paths()
-    targets = [data, config / "quickshell"]
+    targets = [(data, "data"), (config / "quickshell", "quickshell")]
+    migrator = source / "scripts/dwm-migrate-update-center-window-rule"
+    clipboard_migrator = source / "scripts/dwm-migrate-clipboard-surface"
+    rules = config / "kinetixos/window-rules.toml"
+    hotkeys = config / "kinetixos/hotkeys.toml"
+    if migrator.is_file() and not rules.is_symlink() and rules.is_file():
+        # Only regular personal rules join the reversible migration. Preserve
+        # custom symlinks and special files without blocking the desktop update.
+        targets.append((rules, "window-rules.toml"))
+    if clipboard_migrator.is_file() and not hotkeys.is_symlink() and hotkeys.is_file():
+        # Same reversible contract for the clipboard history keybinding.
+        targets.append((hotkeys, "hotkeys.toml"))
     prepared = []
     with contextlib.ExitStack() as cleanup:
-        for index, target in enumerate(targets):
+        for index, (target, kind) in enumerate(targets):
             if target.is_symlink():
-                raise RuntimeError("Managed update directories cannot be symlinks: " + str(target))
+                raise RuntimeError("Managed update paths cannot be symlinks: " + str(target))
+            if kind.endswith(".toml") and not target.is_file():
+                raise RuntimeError("Migration targets must be regular files: " + str(target))
             ensure_directory(target.parent)
             staged = target.parent / (".dwm-update-" + operation + "-" + str(index))
             if staged.exists() or staged.is_symlink():
                 raise RuntimeError("Update staging path already exists")
             cleanup.callback(shutil.rmtree, staged, True)
-            original = tree_manifest(target) if target.exists() else None
+            original = user_manifest(target) if target.exists() else None
             original_mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else 0o755
-            if target.exists():
+            if kind.endswith(".toml"):
+                staged.mkdir(mode=0o700)
+                shutil.copy2(target, staged / kind)
+            elif target.exists():
                 copy_private_tree(target, staged)
             else:
                 staged.mkdir(mode=0o700)
-            if index == 0:
-                reason = checkout_reason(target, runner=lambda args: sandbox_run(args, readonly=(target,), cwd=target))
-                if reason:
-                    raise RuntimeError(reason)
-                if (staged / ".git").exists():
-                    for arguments in (("fetch", "--no-tags", source, "HEAD"),
-                                      ("merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD"),
-                                      ("merge", "--ff-only", "FETCH_HEAD")):
-                        sandbox_run(["git", "-C", staged, *arguments], writable=(staged,), readonly=(source,), cwd=staged)
+            if kind == "data":
+                # Updating the installation is independent of local Git state.
+                # Keep metadata and unrelated files as-is; the atomic exchange
+                # retains the entire original tree for recovery, including local
+                # edits and ignored files in the managed subtrees we replace.
                 for name in ("config", "scripts"):
                     old = staged / name
                     if old.is_symlink():
@@ -967,16 +1033,44 @@ def prepare_user(source, operation):
                     elif old.exists():
                         shutil.rmtree(old)
                     shutil.copytree(source / name, old, symlinks=True)
-            else:
+            elif kind == "quickshell":
                 shutil.rmtree(staged)
                 copy_private_tree(source / "config/quickshell", staged, symlinks=False)
+            elif kind == "window-rules.toml":
+                sandbox_run(["/usr/bin/python3", migrator, staged / "window-rules.toml"],
+                            writable=(staged,), readonly=(source,), cwd=staged)
+                if clipboard_migrator.is_file():
+                    sandbox_run(["/usr/bin/python3", clipboard_migrator, staged / "window-rules.toml"],
+                                writable=(staged,), readonly=(source,), cwd=staged)
+            elif kind == "hotkeys.toml":
+                sandbox_run(["/usr/bin/python3", clipboard_migrator, staged / "hotkeys.toml"],
+                            writable=(staged,), readonly=(source,), cwd=staged)
             staged.chmod(0o700)
             sync_tree(staged)
             sync_directory(staged.parent)
-            prepared.append({"target": str(target), "backup": str(staged), "existed": target.exists(), "swapped": False,
-                             "original": original, "originalMode": original_mode, "replacement": tree_manifest(staged)})
+            staging_root = staged
+            if kind.endswith(".toml"):
+                staged = staged / kind
+            prepared.append({"target": str(target), "backup": str(staged), "staging": str(staging_root), "existed": target.exists(), "swapped": False,
+                             "original": original, "originalMode": original_mode, "replacement": user_manifest(staged)})
         cleanup.pop_all()
     return prepared
+
+
+def cleanup_staging(paths):
+    """Remove exact temporary roots, attempting every cleanup before reporting errors."""
+    failures = []
+    for path in paths:
+        path = Path(path)
+        try:
+            if path.is_symlink() or not path.is_dir():
+                path.unlink(missing_ok=True)
+            else:
+                shutil.rmtree(path)
+        except OSError as error:
+            failures.append(str(path) + ": " + str(error))
+    if failures:
+        raise RuntimeError("Temporary desktop update cleanup failed: " + "; ".join(failures))
 
 
 def make_bundle(stage, candidate, destination):
@@ -1036,8 +1130,6 @@ def worker(operation):
                     raise RuntimeError("Installed files changed since preview; check again")
                 reason = unsupported_system_drift(installed)
                 user_receipt = read_json(state / "installed.json") if (state / "installed.json").exists() else {}
-                for path in dict.fromkeys((data, Path(user_receipt.get("checkout") or str(data)))):
-                    reason = reason or checkout_reason(path) or checkout_ancestry_reason(path, preview["available"])
                 if reason:
                     raise RuntimeError(reason)
                 if missing_packages(installed["packages"]):
@@ -1046,13 +1138,13 @@ def worker(operation):
                 source.mkdir(mode=0o700)
                 stage.mkdir(mode=0o700)
                 sandbox_run(["/usr/bin/true"], writable=(source, stage), cwd=source)
-                save_status(state, value, detail="Authorizing desktop update preparation...", percent=-1)
+                save_status(state, value, state="backing-up", detail="Creating backup.....", percent=-1)
                 reservation_started = True
                 authorize(state, value, privileged, "begin", preview["generation"], operation)
                 reservation_confirmed = True
-                save_status(state, value, state="downloading", detail="Downloading the confirmed desktop revision...", percent=-1)
+                save_status(state, value, state="downloading", detail="Fetching Upstream.....", percent=-1)
                 run(["git", "init", source])
-                run(["git", "-C", source, "fetch", SOURCE, preview["available"]], timeout=180, capture=False)
+                run(["git", "-C", source, "fetch", installed.get("source", SOURCE), preview["available"]], timeout=180, capture=False)
                 sandbox_run(["git", "-C", source, "checkout", "--detach", "FETCH_HEAD"], writable=(source,), cwd=source, capture=False)
                 if source_revision(source) != preview["available"]:
                     raise RuntimeError("Downloaded revision differs from the confirmed update")
@@ -1060,25 +1152,33 @@ def worker(operation):
                 for profile in ("build", "source-update"):
                     required.extend(sandbox_run([source / "scripts/dwm-packages.sh", "fedora", profile], readonly=(source,), cwd=source).splitlines())
                 if sorted(set(required)) != installed["packages"]:
-                    raise RuntimeError("Desktop dependencies changed; use the documented source installer for this update")
-                save_status(state, value, state="building", detail="Building the desktop update...", percent=-1)
+                    required = sorted(set(required))
+                    save_status(state, value, state="dependencies", percent=-1,
+                                detail="Parsing package dependencies.....")
+                    authorize(state, value, privileged, "packages", preview["generation"], operation,
+                              json.dumps(required), timeout=1800)
+                save_status(state, value, state="building", detail="Building [ 10%]", percent=10)
                 config_source = Path(user_receipt.get("checkout") or str(data)) / "config.h"
                 if not config_source.is_file():
                     config_source = state / "build-config.h"
                 if config_source.is_file():
                     shutil.copyfile(config_source, source / "config.h")
                 build_overrides = [key + "=" + os.environ[key] for key in ("CC", "CFLAGS", "CPPFLAGS", "LDFLAGS") if key in os.environ]
+                save_status(state, value, state="building", detail="Building [ 30%]", percent=30)
                 sandbox_run(["make", "clean", "all", *build_overrides], writable=(source, stage), cwd=source, timeout=300, capture=False)
+                save_status(state, value, state="building", detail="Building [ 80%]", percent=80)
                 layout = installed["layout"]
                 sandbox_run(["make", "install-system", "DESTDIR=" + str(stage), "PREFIX=" + layout["prefix"],
                      "MANPREFIX=" + layout["manprefix"], "XSESSIONSDIR=" + layout["xsessions"], "DATADIR=" + layout["datadir"]],
                     writable=(source, stage), cwd=source, timeout=180, capture=False)
+                save_status(state, value, state="building", detail="Building [100%]", percent=100)
                 candidate = read_json(stage / str(prefix / "share/kinetixos/desktop-install.json").lstrip("/"))
-                if (set(candidate["files"]) != set(installed["files"]) or candidate["layout"] != installed["layout"]):
+                if candidate["layout"] != installed["layout"]:
                     raise RuntimeError("Desktop file layout changed; use the documented source installer for this update")
+                candidate["source"] = installed["source"]
+                save_status(state, value, state="installing", detail="Installing update [ 20%]", percent=20)
                 make_bundle(stage, candidate, directory / "bundle.tar")
                 bundle_digest = digest(directory / "bundle.tar")
-                save_status(state, value, state="backing-up", detail="Preparing managed files and recovery copies...", percent=-1)
                 prepared = prepare_user(source, operation)
                 write_json(directory / "user-backup.json", prepared)
                 if (directory / "user-backup.json").stat().st_size > 64 * 1024 * 1024:
@@ -1092,7 +1192,7 @@ def worker(operation):
                 write_json(directory / "receipt-backup.json", {
                     name: (state / name).exists() for name in ("installed.json", "build-config.h")})
                 save_status(state, value, backup=str(directory / "user-backup.json"), state="installing",
-                            detail="Authorizing and installing system files...", percent=-1)
+                            detail="Installing update [ 50%]", percent=50)
                 system_started = True
                 save_status(state, value, systemStarted=True)
                 authorize(state, value, privileged, "apply", directory / "bundle.tar", preview["generation"], operation,
@@ -1100,31 +1200,33 @@ def worker(operation):
                 system_applied = True
                 for entry in prepared:
                     target, backup = Path(entry["target"]), Path(entry["backup"])
-                    current = tree_manifest(target) if target.exists() else None
+                    current = user_manifest(target) if target.exists() else None
                     if current != entry["original"] or (entry["existed"] and stat.S_IMODE(target.stat().st_mode) != entry["originalMode"]):
                         raise RuntimeError("Managed files changed during the update; preserving those changes for recovery")
                     # Record intent before the atomic swap. Recovery compares the receipts.
                     entry["swapped"] = True
                     write_json(directory / "user-backup.json", prepared)
                     if entry["existed"]:
-                        sync_tree(target)
-                        target.chmod(0o700)
+                        sync_user_path(target)
+                        target.chmod(private_mode(target))
                         exchange(target, backup)
                     else:
                         os.rename(backup, target)
                     target.chmod(entry["originalMode"])
-                    sync_directory(target)
+                    sync_user_path(target)
                     if backup.exists():
-                        sync_directory(backup)
+                        sync_user_path(backup)
                     sync_directory(target.parent)
-                save_status(state, value, state="verifying", detail="Verifying all installed desktop files...", percent=-1)
+                save_status(state, value, state="installing", detail="Installing update [100%]", percent=100)
+                save_status(state, value, state="verifying", detail="Verifying installed files and running post-install [  1%]", percent=1)
                 total = len(candidate["files"])
                 for index, (name, record) in enumerate(candidate["files"].items()):
                     if fingerprint(Path(name)) != record:
                         raise RuntimeError("System file verification failed: " + name)
                     if index % 20 == 0 or index + 1 == total:
-                        save_status(state, value, percent=int((index + 1) * 100 / total),
-                                    detail="Verifying system files: " + str(index + 1) + " / " + str(total))
+                        pct = int((index + 1) * 100 / total)
+                        save_status(state, value, percent=pct,
+                                    detail=f"Verifying installed files and running post-install [{pct:>3}%]")
                 for name in ("config", "scripts"):
                     if tree_manifest(data / name) != tree_manifest(source / name):
                         raise RuntimeError("Managed data verification failed: " + name)
@@ -1132,6 +1234,9 @@ def worker(operation):
                                          if entry["target"] == str(config / "quickshell"))
                 if tree_manifest(config / "quickshell") != shell_replacement:
                     raise RuntimeError("Managed Quickshell verification failed")
+                for entry in prepared:
+                    if entry["target"] == str(config / "kinetixos/window-rules.toml") and user_manifest(config / "kinetixos/window-rules.toml") != entry["replacement"]:
+                        raise RuntimeError("Personal configuration migration verification failed")
                 record_user(source)
                 receipt = read_json(state / "installed.json")
                 receipt["checkout"] = str(data) if (data / ".git").exists() else ""
@@ -1141,7 +1246,7 @@ def worker(operation):
                     previous_shells = quickshell_processes()
                 except OSError:
                     previous_shells = set()
-                save_status(state, value, state="activating", detail="Checking desktop activation...", percent=-1,
+                save_status(state, value, state="activating", detail="Almost there, hang tight.....", percent=-1,
                             activationShells=sorted(previous_shells))
                 if running_dwm_matches(prefix / "bin/dwm") is not True:
                     completion = dict(state="restart-required", restart="session", percent=100,
@@ -1168,19 +1273,21 @@ def worker(operation):
                     else:
                         completion = dict(state="current", restart="none", percent=100,
                                           detail="Desktop update installed, verified, and active.", checkedAt=int(time.time()))
-                write_json(directory / "completion.json", {"verified": True})
+                write_json(directory / "completion.json", {"verified": True, **completion})
                 authorize(state, value, privileged, "complete", operation)
                 save_status(state, value, **completion)
             except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
                 print(str(error), flush=True)
                 denied = isinstance(error, CommandFailure) and error.returncode in (126, 127)
-                if denied and not system_applied:
+                spawned = getattr(privileged, "process", None) is not None
+                if (denied and not system_applied and not reservation_confirmed) or not spawned:
                     system_started = False
-                if isinstance(error, AuthorizationTimeout) and reservation_started:
-                    # pkexec may already have dispatched. Retain recovery ownership,
-                    # but do not hide another password request behind the timeout.
+                elif reservation_started and (isinstance(error, AuthorizationTimeout) or getattr(privileged, "broken", False)):
+                    # pkexec may already have dispatched or the privileged session
+                    # broke after reserving the root journal. Retain recovery ownership.
                     system_started = True
-                if reservation_started and not system_started:
+                if (reservation_started and not system_applied and spawned
+                        and not isinstance(error, AuthorizationTimeout) and not getattr(privileged, "broken", False)):
                     save_status(state, value, state="recovering", percent=-1,
                                 detail="Update failed: " + str(error) + ". Releasing the preparation reservation...")
                     try:
@@ -1188,6 +1295,7 @@ def worker(operation):
                         if not denied or reservation_confirmed:
                             authorize(state, value, privileged, "rollback", operation)
                             authorize(state, value, privileged, "complete", operation)
+                            system_started = False
                     except (OSError, RuntimeError, subprocess.SubprocessError) as cleanup_error:
                         system_started = True
                         error = RuntimeError(str(error) + "; preparation recovery failed: " + str(cleanup_error))
@@ -1198,15 +1306,14 @@ def worker(operation):
                             systemStarted=system_started, systemApplied=system_applied, canUpdate=False)
                 return 1
             finally:
-                privileged.close()
+                temporary_roots = [source, stage, directory / "bundle.tar"]
                 if not system_started:
-                    for entry in prepared:
-                        if not entry["swapped"]:
-                            shutil.rmtree(entry["backup"])
-                for temporary in (source, stage):
-                    if temporary.exists():
-                        shutil.rmtree(temporary)
-                (directory / "bundle.tar").unlink(missing_ok=True)
+                    temporary_roots = [Path(entry["staging"]) for entry in prepared
+                                       if not entry["swapped"]] + temporary_roots
+                try:
+                    privileged.close()
+                finally:
+                    cleanup_staging(temporary_roots)
     return 0
 
 
@@ -1232,8 +1339,14 @@ def recover(operation):
                 prefix = Path(preview["manifest"]).parents[2]
                 privileged.request("complete", operation)
                 if completion.get("recovered") is True:
-                    return save_status(state, value, state="failed", canUpdate=False, restart="session", percent=-1,
-                                       detail="Previous desktop files restored. Log out and back in, then check again.")
+                    restart = "none" if completion.get("restart") == "none" else "session"
+                    detail = ("Update canceled; the active desktop was unchanged. Check again." if restart == "none"
+                              else "Previous desktop files restored. Log out and back in, then check again.")
+                    return save_status(state, value, state="failed", canUpdate=False, restart=restart, percent=-1,
+                                       systemStarted=False, systemApplied=False, detail=detail)
+                if completion.get("state") == "current" and completion.get("restart") == "none":
+                    return save_status(state, value, state="current", restart="none", percent=100,
+                                       detail="Desktop update installed, verified, and active.", checkedAt=int(time.time()))
                 return save_status(state, value, state="restart-required", restart="session", percent=100,
                                    detail="Desktop files are ready. Log out and back in, then check again.")
             receipts = read_json(directory / "receipt-backup.json") if (directory / "receipt-backup.json").exists() else {}
@@ -1246,13 +1359,13 @@ def recover(operation):
                 if not entry["swapped"]:
                     continue
                 target = Path(entry["target"])
-                current = tree_manifest(target) if target.exists() else None
-                if target.exists() and "originalMode" in entry and stat.S_IMODE(target.stat().st_mode) not in (0o700, entry["originalMode"]):
+                current = user_manifest(target) if target.exists() else None
+                if target.exists() and "originalMode" in entry and stat.S_IMODE(target.stat().st_mode) not in (private_mode(target), entry["originalMode"]):
                     raise RuntimeError("Managed directory permissions changed after the interruption: " + str(target))
                 if current not in (entry["original"], entry["replacement"]):
                     raise RuntimeError("Managed files changed after the interruption. Save those changes before recovery: " + str(target))
                 if current == entry["replacement"] and entry["existed"]:
-                    if tree_manifest(Path(entry["backup"])) != entry["original"]:
+                    if user_manifest(Path(entry["backup"])) != entry["original"]:
                         raise RuntimeError("Recovery copy changed: " + entry["backup"])
             preview = read_json(directory / "preview.json")
             trusted_installation(Path(preview["manifest"]))
@@ -1263,24 +1376,24 @@ def recover(operation):
             privileged.request("rollback", operation, timeout=600)
             for entry in reversed(prepared):
                 target, backup = Path(entry["target"]), Path(entry["backup"])
-                current = tree_manifest(target) if target.exists() else None
+                current = user_manifest(target) if target.exists() else None
                 if entry["swapped"] and current not in (entry["original"], entry["replacement"]):
                     raise RuntimeError("Managed files changed during recovery; save those changes before retrying")
                 if entry["swapped"] and current == entry["replacement"]:
                     if entry["existed"]:
-                        if tree_manifest(backup) != entry["original"]:
+                        if user_manifest(backup) != entry["original"]:
                             raise RuntimeError("Recovery copy changed: " + str(backup))
-                        sync_tree(backup)
-                        target.chmod(0o700)
+                        sync_user_path(backup)
+                        target.chmod(private_mode(target))
                         exchange(target, backup)
                     else:
-                        target.chmod(0o700)
+                        target.chmod(private_mode(target))
                         os.rename(target, backup)
                 if entry["swapped"] and entry["existed"] and target.exists():
                     target.chmod(entry.get("originalMode", 0o700))
-                    sync_directory(target)
+                    sync_user_path(target)
                 if backup.exists():
-                    sync_directory(backup)
+                    sync_user_path(backup)
                 sync_directory(target.parent)
             for name, saved in (("installed.json", "installed-before.json"), ("build-config.h", "build-config-before.h")):
                 if (directory / saved).exists():
@@ -1289,10 +1402,18 @@ def recover(operation):
                 elif receipts.get(name) is False:
                     (state / name).unlink(missing_ok=True)
             sync_directory(state)
-            write_json(directory / "completion.json", {"recovered": True})
+            restart = "session"
+            if (not any(entry["swapped"] for entry in prepared)
+                    and preview.get("restart", "none") == "none"
+                    and running_dwm_matches(prefix / "bin/dwm") is True):
+                restart = "none"
+                value["activationShells"] = []
+            write_json(directory / "completion.json", {"recovered": True, "restart": restart})
             privileged.request("complete", operation)
-            return save_status(state, value, state="failed", canUpdate=False, restart="session", percent=-1,
-                               detail="Previous desktop files restored. Log out and back in, then check again.")
+            detail = ("Update canceled; the active desktop was unchanged. Check again." if restart == "none"
+                      else "Previous desktop files restored. Log out and back in, then check again.")
+            return save_status(state, value, state="failed", canUpdate=False, restart=restart, percent=-1,
+                               systemStarted=False, systemApplied=False, detail=detail)
 
 
 def load_worker_environment(path):
@@ -1314,7 +1435,7 @@ def load_worker_environment(path):
     os.environ.update(environment)
 
 
-def main():
+def command_main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     guard = commands.add_parser("guard-system-install")
@@ -1336,8 +1457,11 @@ def main():
     user.add_argument("source_dir")
     checking = commands.add_parser("check")
     checking.add_argument("--force", action="store_true")
+    commands.add_parser("data-directory")
+    commands.add_parser("data-directories")
     commands.add_parser("status")
     commands.add_parser("progress")
+    commands.add_parser("install-dependencies")
     start = commands.add_parser("start")
     start.add_argument("revision")
     work = commands.add_parser("worker")
@@ -1354,6 +1478,14 @@ def main():
     if args.command == "guard-system-install":
         command = args.install_command
         return guard_system_install(args.destdir, command[1:] if command and command[0] == "--" else command, args.owner, args.user_state)
+    if args.command == "data-directories":
+        directory = installation()[1]["layout"]["datadir"]
+        roots = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+        print(":".join([directory, *[root for root in roots.split(":") if root != directory]]))
+        return 0
+    if args.command == "data-directory":
+        print(installation()[1]["layout"]["datadir"])
+        return 0
     if args.command == "record-system":
         record_system(args)
         return 0
@@ -1370,6 +1502,9 @@ def main():
         return guard_user_install(args.state, command[1:] if command and command[0] == "--" else command)
     if args.command == "record-user":
         record_user(args.source_dir)
+        return 0
+    if args.command == "install-dependencies":
+        install_dependencies()
         return 0
     if args.command == "worker":
         if args.environment_file:
@@ -1388,6 +1523,17 @@ def main():
         value = check(args.force) if args.command == "check" else launch(args.revision) if args.command == "start" else recover(args.operation)
     print(json.dumps(value), flush=True)
     return 0
+
+
+def main():
+    try:
+        return command_main()
+    except BlockingIOError as error:
+        # Read-only views may reuse the last snapshot. Mutation must never
+        # report stale canUpdate=true as though an operation was launched.
+        if len(sys.argv) > 1 and sys.argv[1] in ("check", "status"):
+            raise
+        raise RuntimeError("Desktop operation is busy; finish dependency repair or the active update first") from error
 
 
 if __name__ == "__main__":

@@ -26,6 +26,10 @@ Options:
   --yes                  Accept the interactive install summary.
   --install-herdr        Install verified Herdr as an optional workspace.
   --skip-herdr           Do not install Herdr.
+  --install-ai-agent NAME
+                         Install an AI agent for "Diagnose with AI"
+                         (codex, opencode, gemini, claude, cursor-agent or
+                         hermes, agy). Repeatable.
   --enable-fedora-gaming-repos
                          Approve RPM Fusion nonfree for Steam.
   --install-nvidia       Approve the proprietary NVIDIA akmod driver from
@@ -73,6 +77,7 @@ NVIDIA_INSTALL_MODE="${DWM_INSTALL_NVIDIA:-auto}"
 NVIDIA_DRIVER_APPROVED=false
 GRAPHICAL_LOGIN_MODE="${DWM_GRAPHICAL_LOGIN:-auto}"
 DISPLAY_MANAGER_LINK=/etc/systemd/system/display-manager.service
+AI_AGENTS=()
 NON_INTERACTIVE=false
 ASSUME_YES=false
 FEDORA_GAMING_REPOS_APPROVED=false
@@ -108,6 +113,16 @@ while (($# > 0)); do
 	--skip-herdr)
 		HERDR_INSTALL_MODE=false
 		shift
+		;;
+	--install-ai-agent)
+		case ${2:-} in
+		codex | opencode | gemini | claude | cursor-agent | hermes | agy) AI_AGENTS+=("$2") ;;
+		*)
+			err "--install-ai-agent needs codex, opencode, gemini, claude, cursor-agent, hermes or agy"
+			exit 1
+			;;
+		esac
+		shift 2
 		;;
 	--enable-fedora-gaming-repos)
 		FEDORA_GAMING_REPOS_APPROVED=true
@@ -478,6 +493,7 @@ print_install_summary() {
 	printf '  Profile: %s\n' "$INSTALL_PROFILE"
 	printf '  Mode: %s\n' "$([[ $NON_INTERACTIVE == true ]] && echo non-interactive || echo interactive)"
 	print_summary_profile "Required packages" required
+	printf '  Time synchronization: enable/start timesyncd unless another provider or a mask is present\n'
 	if install_recommended_profile; then
 		print_summary_profile "Recommended packages" recommended
 		printf '  Gear Lever: user-scoped Flathub install (%s)\n' 'it.mijorus.gearlever'
@@ -506,6 +522,11 @@ print_install_summary() {
 		printf '  Herdr workspace: skipped (unsupported architecture: %s)\n' "$ARCH"
 	else
 		printf '  Herdr workspace: skipped (optional; use --install-herdr to enable)\n'
+	fi
+	if ((${#AI_AGENTS[@]})); then
+		printf '  AI agents: %s (existing mise; no system repository changes)\n' "${AI_AGENTS[*]}"
+	else
+		printf '  AI agents: skipped (optional; use --install-ai-agent NAME or Settings)\n'
 	fi
 	echo ""
 }
@@ -863,6 +884,9 @@ dwm_install_package_profile build
 dwm_install_package_profile x11
 dwm_install_package_profile runtime-required
 dwm_install_package_profile media
+
+info "Configuring automatic time synchronization (preserving existing providers)..."
+bash "$REPO_DIR/scripts/configure-timesync.sh"
 ok "Required build and runtime dependencies installed."
 
 # ── Proprietary NVIDIA driver ────────────────────────────
@@ -898,10 +922,6 @@ fi
 
 # ── Optional desktop extras ──────────────────────────────
 if install_optional_profile; then
-	info "Installing optional desktop extras..."
-	if ! dwm_install_available_package_profile optional; then
-		warn "Some optional desktop extras were unavailable in enabled repositories."
-	fi
 	if fedora_gaming_profile; then
 		if [[ $FEDORA_GAMING_REPOS_APPROVED != true ]]; then
 			warn "Fedora gaming packages were skipped because their repositories were not approved."
@@ -914,6 +934,10 @@ if install_optional_profile; then
 		else
 			warn "Fedora gaming repository setup failed; no gaming packages were installed."
 		fi
+	fi
+	info "Installing optional desktop extras..."
+	if ! dwm_install_available_package_profile optional; then
+		warn "Some optional desktop extras were unavailable in enabled repositories."
 	fi
 	ok "Optional desktop extras processed."
 else
@@ -1036,6 +1060,11 @@ sudo make install \
 	XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}" \
 	XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}" \
 	XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+# Install a low-priority DNF5 default without replacing administrator settings.
+# The main /etc/dnf/dnf.conf and later drop-ins keep precedence.
+info "Installing DNF5 defaults while preserving administrator settings."
+dnf_defaults_helper=$(make -s --no-print-directory print-dnf-defaults-helper)
+sudo /usr/bin/python3 -I "$dnf_defaults_helper" install --source "$REPO_DIR/config/dnf/40-kinetixos.conf"
 # Seed before Gear Lever creates its AppImage MIME preference file.
 bash "$REPO_DIR/scripts/seed-default-apps.sh"
 if install_recommended_profile; then
@@ -1047,6 +1076,16 @@ if install_recommended_profile; then
 	fi
 fi
 configure_displays_after_install
+
+# ── AI agents for "Diagnose with AI" ─────────────────────
+for agent in "${AI_AGENTS[@]}"; do
+	info "Installing the $agent AI agent with mise..."
+	if "$REPO_DIR/scripts/dwm-install-ai-agent" "$agent"; then
+		ok "$agent is installed; pick and sign in with: dwm-agent setup $agent"
+	else
+		warn "$agent installation failed; retry with scripts/dwm-install-ai-agent $agent."
+	fi
+done
 
 # ── Done ─────────────────────────────────────────────────
 echo ""

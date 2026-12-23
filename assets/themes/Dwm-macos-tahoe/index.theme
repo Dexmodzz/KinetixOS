@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Dwm-macos-tahoe
+Comment=kinetixos macos-tahoe application palette
+
+[X-GNOME-Metatheme]
+GtkTheme=Dwm-macos-tahoe

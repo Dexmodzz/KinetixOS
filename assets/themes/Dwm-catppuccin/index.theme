@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Dwm-catppuccin
+Comment=kinetixos catppuccin application palette
+
+[X-GNOME-Metatheme]
+GtkTheme=Dwm-catppuccin

@@ -1,0 +1,4 @@
+interface:
+  display_name: "kinetixos"
+  short_description: "Customize the KinetixOS desktop"
+  default_prompt: "Use $kinetixos to change my KinetixOS keybindings, theme, window rules, or panel."

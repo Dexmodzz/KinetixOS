@@ -39,7 +39,7 @@ PanelPill {
     UiText {
         anchors.centerIn: parent
         visible: !root.apple && logoImage.status === Image.Error
-        text: "CTT"
+        text: "K"
         color: Theme.accent
         font.pixelSize: Theme.tinyFontSize
         font.bold: true

@@ -4,6 +4,11 @@ set -eu
 
 DWM_AUTOSTART_NO_INPUT_WATCH=1
 export DWM_AUTOSTART_NO_INPUT_WATCH
+# These displays are mocked, not live X servers. Do not let the real wallpaper
+# helper spend its 2s RandR deadline discovering monitors on arbitrary host X
+# sockets before the asynchronous feh assertion. Wallpaper tests cover RandR.
+DWM_TEST_WALLPAPER_MONITOR_COUNT=1
+export DWM_TEST_WALLPAPER_MONITOR_COUNT
 TEST_REAL_UID=$(id -u)
 export TEST_REAL_UID
 
@@ -56,7 +61,7 @@ cleanup() {
 		*) kill "$watcher_pid" 2>/dev/null || true ;;
 		esac
 	fi
-	for identity_file in "$work"/*/state/dwm-status-runtime.identities; do
+	for identity_file in "$work"/*/state/dwm-status-runtime.identities "$work"/*/state/dwm-crash-watch-runtime.identities; do
 		[ -f "$identity_file" ] || continue
 		while IFS= read -r runtime_identity; do
 			test_identity_matches "$runtime_identity" || continue
@@ -73,7 +78,7 @@ cleanup() {
 		done <"$identity_file"
 	done
 	sleep 0.05
-	for identity_file in "$work"/*/state/dwm-status-runtime.identities; do
+	for identity_file in "$work"/*/state/dwm-status-runtime.identities "$work"/*/state/dwm-crash-watch-runtime.identities; do
 		[ -f "$identity_file" ] || continue
 		while IFS= read -r runtime_identity; do
 			test_identity_matches "$runtime_identity" || continue
@@ -99,6 +104,9 @@ make_mock_command() {
 	cat >"$work/bin/$name" <<'EOF'
 #!/bin/sh
 name=$(basename "$0")
+if [ "$name" = dwm-initial-update ]; then
+    [ "$*" = --watch ] || exit 2
+fi
 # The wallpaper helper probes a candidate before applying it. Probes are not
 # launches and must return the loadable filename like real feh does.
 if [ "$name" = feh ] && [ "${1:-}" = --loadable ]; then
@@ -194,6 +202,7 @@ cat >"$work/bin/systemctl" <<'EOF'
 #!/bin/sh
 printf '%s\t%s\n' "${XDG_CURRENT_DESKTOP:-}" "$*" >>"${TEST_STATE:?}/systemctl.log"
 printf 'systemctl\t%s\n' "$*" >>"${TEST_STATE:?}/events.log"
+printf '%s\n' "${XDG_DATA_DIRS:-}" >>"${TEST_STATE:?}/data-dirs.log"
 case $* in
 *"start wm-graphical-session.service"*)
 	[ "${TEST_SYSTEMD_START_FAIL:-0}" != 1 ] || exit 1
@@ -233,6 +242,15 @@ cat >"$work/bin/xfconf-query" <<'EOF'
 exit 0
 EOF
 
+# A deliberately unresponsive RandR probe must never be used by this mock-X
+# fixture. The monitor-count seam avoids both host access and its timeout.
+cat >"$work/bin/xrandr" <<'EOF'
+#!/bin/sh
+: >"${TEST_STATE:?}/unexpected-randr-probe"
+sleep 4
+exit 1
+EOF
+
 cat >"$work/bin/setsid" <<'EOF'
 #!/bin/sh
 if [ "$1" = "-f" ]; then
@@ -253,7 +271,7 @@ exec /usr/bin/chmod "$@"
 EOF
 /usr/bin/chmod +x "$work/bin/chmod"
 
-for name in feh picom dwm-status dwm-lock-watch light-locker dex dex-autostart; do
+for name in feh picom dwm-status dwm-lock-watch dwm-initial-update dwm-migrate-update-center-window-rule light-locker dex dex-autostart; do
 	make_mock_command "$name"
 done
 
@@ -292,6 +310,10 @@ while :; do
 done
 EOF
 chmod +x "$work/bin/dwm-status"
+# Keep crash watching inside the fixture, including its display-scoped identity
+# and cleanup. Never follow the host journal from these mocked X sessions.
+sed 's/dwm-status/dwm-crash-watch/g' "$work/bin/dwm-status" >"$work/bin/dwm-crash-watch"
+chmod +x "$work/bin/dwm-crash-watch"
 
 cat >"$work/bin/quickshell" <<'EOF'
 #!/bin/sh
@@ -468,8 +490,35 @@ chmod +x "$work/bin/quickshell"
 
 run_duplicate_case() {
 	mode=$1
+	session_runner="sh"
+	if [ "$mode" = custom-prefix ]; then
+		mkdir -p "$work/custom-prefix/bin"
+		cat >"$work/custom-prefix/parent.c" <<'EOF'
+#include <sys/wait.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    if (argc != 2) return 2;
+    if (unlink(argv[0]) != 0) return 6;
+    pid_t pid = fork();
+    if (pid < 0) return 3;
+    if (pid == 0) { execl("/bin/sh", "sh", argv[1], (char *)0); _exit(127); }
+    int status;
+    if (waitpid(pid, &status, 0) < 0) return 4;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 5;
+}
+EOF
+		${CC:-cc} -o "$work/custom-prefix/parent-fixture" "$work/custom-prefix/parent.c"
+		cat >"$work/custom-prefix/bin/dwm-desktop-update" <<'EOF'
+#!/bin/sh
+[ "$1" = data-directories ] || exit 2
+printf '%s\n' '/custom/theme-data:/usr/share'
+EOF
+		chmod +x "$work/custom-prefix/bin/dwm-desktop-update"
+		session_runner=$work/custom-prefix/bin/dwm
+	fi
 	case_display=:99
 	[ "$mode" != startx ] || case_display=:100
+	[ "$mode" != custom-prefix ] || case_display=:197
 	home="$work/$mode/home"
 	state="$work/$mode/state"
 	runtime="$work/$mode/runtime"
@@ -482,6 +531,9 @@ run_duplicate_case() {
 	: >"$state/polkit-mate-authentication-agent-1.running"
 
 	for iteration in 1 2; do
+		if [ "$mode" = custom-prefix ]; then
+			cp "$work/custom-prefix/parent-fixture" "$session_runner"
+		fi
 		if [ "$mode" = startx ]; then
 			XDG_RUNTIME_DIR="$runtime" dbus-run-session -- env \
 				DISPLAY="$case_display" \
@@ -496,7 +548,7 @@ run_duplicate_case() {
 				TEST_AUTOSTART_ITERATION="$iteration" \
 				TEST_QUICKSHELL_PGREP_RACE="$([ "$iteration" = 1 ] && printf 1 || printf 0)" \
 				DWM_AUTOSTART_NO_SETSID=1 \
-				sh "$repo_dir/scripts/autostart.sh"
+				"$session_runner" "$repo_dir/scripts/autostart.sh"
 		else
 			DISPLAY="$case_display" \
 				HOME=$home \
@@ -511,10 +563,13 @@ run_duplicate_case() {
 				TEST_AUTOSTART_ITERATION="$iteration" \
 				TEST_QUICKSHELL_PGREP_RACE="$([ "$mode" = display-manager ] && [ "$iteration" = 1 ] && printf 1 || printf 0)" \
 				DWM_AUTOSTART_NO_SETSID=1 \
-				sh "$repo_dir/scripts/autostart.sh"
+				"$session_runner" "$repo_dir/scripts/autostart.sh"
 		fi
 		# Each startup applies wallpaper asynchronously, unlike resident services.
 		wait_for_count "$state/feh.count" "$iteration"
+		test ! -e "$state/unexpected-randr-probe"
+		wait_for_count "$state/dwm-initial-update.count" "$iteration"
+		wait_for_count "$state/dwm-migrate-update-center-window-rule.count" "$iteration"
 		wait_for_marker "$state/picom.running"
 		wait_for_marker "$state/dwm-status.running"
 		wait_for_marker "$state/dwm-lock-watch.running"
@@ -525,6 +580,9 @@ run_duplicate_case() {
 		fi
 	done
 
+	if [ "$mode" = custom-prefix ]; then
+		grep -Fqx "/custom/theme-data:/usr/share" "$state/data-dirs.log"
+	fi
 	test "$(cat "$state/feh.count")" -eq 2
 	for name in picom dwm-status dwm-lock-watch quickshell; do
 		test "$(cat "$state/$name.count")" -eq 1
@@ -994,6 +1052,7 @@ EOF
 }
 
 run_duplicate_case display-manager
+run_duplicate_case custom-prefix
 run_duplicate_case startx
 run_relative_config_home_case
 run_wallpaper_recovery_with_existing_feh_case

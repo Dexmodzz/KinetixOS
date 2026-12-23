@@ -10,6 +10,16 @@ eyebrow: Start here
 > **KinetixOS is Fedora-only.** Fedora Linux with Xorg is required for every
 > supported installation, package, test, and release path.
 
+The installer images target Fedora 45 x86_64. Fedora 44 remains supported for
+existing-system installation, source updates and desktop runtime. Supported
+source updates also install missing Wi-Fi packages on existing systems.
+
+## Dependencies
+
+See [Desktop Dependencies](/dependencies.html) for a component-by-component
+breakdown of the window manager, shell, services, applications, build tools,
+and the differences between installation profiles and image variants.
+
 ## Fedora ISO (Recommended for a New Installation)
 
 Download the installer from the
@@ -95,7 +105,7 @@ Your ISO must report `OK`; do not continue with a mismatch.
    already installed; you do not need to run the existing-system installer
    below.
 
-`Super` is usually the Windows key. Open Thunar with `Super+E`, open a terminal
+`Super` is usually the Windows key. Open the default file manager with `Super+E`, open a terminal
 with `Super+X`, take a screenshot of the active monitor with `Super+P`, select
 a region with `Super+Shift+P`, or copy a region to the clipboard with
 `Super+Ctrl+P`.
@@ -115,31 +125,49 @@ partitioning remains available for a different layout.
 
 ## Manual Install
 
-### 1. Dependencies
+### 1. Clone the checkout
+
+For a first-time source install:
+
+```bash
+git clone https://github.com/Dexmodzz/KinetixOS.git
+cd KinetixOS
+```
+
+If you already have a checkout, enter that directory instead of cloning again.
+Run the remaining commands from it; a new terminal must `cd` into the checkout
+first.
+
+### 2. Dependencies
 
 The supported dependency path is the installer because it resolves Fedora
 package names from the shared map:
 
 ```bash
 ./install.sh --dry-run --non-interactive --profile core
-./install.sh --profile full
+./install.sh --profile recommended
 ```
 
 Use `core` for the required build/X11/session packages, Alacritty, and media applications,
-`recommended` for the complete desktop layer, or `full` for optional extras
-such as file-manager integration, keyring login integration, wallpapers, and
+`recommended` for the complete everyday desktop, or `full` for optional extras
+such as file-manager integration, wallpapers, and
 display-manager setup. On x86_64 Fedora, `full` can also install Steam,
 Gamescope, GameMode, and MangoHud after repository approval.
+Every profile includes GNOME Keyring and its PAM module for credential storage
+and support for automatic unlock at password login. Unlock also requires the
+display manager's PAM stack to load `pam_gnome_keyring.so` and matching account
+and keyring passwords; installing the packages does not configure PAM services.
 The installer separately asks before enabling RPM Fusion nonfree for Steam;
 Gamescope comes from the official Fedora repositories. Declining skips the
 gaming subset without affecting other full-profile extras.
 
-### 2. Clone and Build
+### 3. Build and synchronize
+
+The installer above already builds and installs the desktop. For later source
+changes, preserve an existing compile-time configuration and synchronize with:
 
 ```bash
-git clone https://github.com/Dexmodzz/KinetixOS.git
-cd KinetixOS
-cp config.def.h config.h
+test -f config.h || cp config.def.h config.h
 ./scripts/dev-sync-install.sh
 ```
 
@@ -191,7 +219,7 @@ Installer package profiles are selected with `DWM_INSTALL_PROFILE`:
   change these in Settings > Defaults when updating an existing account. Herdr is
   skipped unless `--install-herdr` is provided.
 - `recommended`: `core` plus the recommended desktop layer such as Quickshell,
-  Picom, Feh, Dex, fonts, theming, screenshot, audio, Bluetooth control and
+  Picom, Feh, Dex, Thunar, fonts, theming, screenshot, audio, Bluetooth control and
   tray tools, brightness tools, Flatpak, the GTK desktop portal, PackageKit,
   AccountsService, CUPS, and the Fedora printer configuration tool, which
   Settings > System uses for updates, accounts, and printers. The profile also adds Flathub for
@@ -199,8 +227,8 @@ Installer package profiles are selected with `DWM_INSTALL_PROFILE`:
   the available Fedora GTK theme packages, and installs Nordic system-wide for
   the default Nord theme. Source-checkout synchronization does not infer this
   profile from independently installed programs.
-- `full`: `recommended` plus optional extras such as Thunar with SMB-share
-  browsing, network tray utilities, keyring login integration,
+- `full`: `recommended` plus optional extras such as Thunar SMB-share
+  browsing, network tray utilities,
   wallpapers, and display-manager setup. x86_64 Fedora full installs also
   include Steam, Gamescope, and 64-bit and 32-bit GameMode and MangoHud support
   after separate repository approval.
@@ -319,43 +347,62 @@ contract, restart behavior, and interrupted-operation recovery.
 
 Before a source update, save the current checkout and user configuration. Run
 this from the checkout as your regular user in Bash, with desktop settings
-closed so they cannot change during the backup:
+closed so they cannot change during the backup. Use a terminal in the desktop
+session so its effective XDG roots are recorded:
 
 ```bash
 repo_dir=$(pwd -P)
 backup_dir=$(mktemp -d "$HOME/kinetixos-backup.XXXXXX") || exit 1
 chmod 700 "$backup_dir" || exit 1
 tar -C "$repo_dir" -cpf "$backup_dir/source.tar" . || exit 1
-printf 'export XDG_CONFIG_HOME=%q\nexport XDG_DATA_HOME=%q\n' \
-    "${XDG_CONFIG_HOME:-$HOME/.config}" "${XDG_DATA_HOME:-$HOME/.local/share}" \
+state_home=${XDG_STATE_HOME:-$HOME/.local/state}
+case "$state_home" in /*) ;; *) state_home=$HOME/.local/state ;; esac
+printf 'export XDG_CONFIG_HOME=%q\nexport XDG_DATA_HOME=%q\nexport XDG_STATE_HOME=%q\n' \
+    "${XDG_CONFIG_HOME:-$HOME/.config}" "${XDG_DATA_HOME:-$HOME/.local/share}" "$state_home" \
     >"$backup_dir/xdg.env"
-python3 - "$repo_dir/config.h" "${XDG_CONFIG_HOME:-$HOME/.config}" \
-    "$HOME/.xinitrc" "${XDG_DATA_HOME:-$HOME/.local/share}/applications" \
+python3 - "$backup_dir/theme-paths.nul" "$repo_dir/config.h" "${XDG_CONFIG_HOME:-$HOME/.config}" \
+    "$HOME/.xinitrc" "$HOME/.gtkrc-2.0" "${XDG_DATA_HOME:-$HOME/.local/share}/applications" \
     >"$backup_dir/user-paths.nul" <<'PYTHON' || exit 1
 import os
 import sys
 
-pending = [os.path.abspath(p) for p in sys.argv[1:] if os.path.lexists(p)]
-seen = set()
-while pending:
-    original = pending.pop()
-    # Canonicalize parents, retaining a final symlink as its own archive entry.
-    path = os.path.join(os.path.realpath(os.path.dirname(original)), os.path.basename(original))
-    if path in seen:
-        continue
-    seen.add(path)
-    if os.path.islink(path):
-        target = os.path.realpath(path)
-        if not os.path.exists(target) or not os.access(target, os.W_OK):
-            sys.exit("Back up this missing or read-only link target separately: " + path)
-        pending.append(target)
-    elif os.path.isdir(path):
-        pending.extend(entry.path for entry in os.scandir(path))
-for path in sorted(seen):
-    sys.stdout.buffer.write(os.fsencode(path.lstrip("/")) + b"\0")
+def archive_paths(roots):
+    pending = [os.path.abspath(p) for p in roots if os.path.lexists(p)]
+    seen = set()
+    while pending:
+        original = pending.pop()
+        # Retain a final symlink as an entry and archive its writable target.
+        path = os.path.join(os.path.realpath(os.path.dirname(original)), os.path.basename(original))
+        if path in seen:
+            continue
+        seen.add(path)
+        if os.path.islink(path):
+            target = os.path.realpath(path)
+            if not os.path.exists(target) or not os.access(target, os.W_OK):
+                sys.exit("Back up this missing or read-only link target separately: " + path)
+            pending.append(target)
+        elif os.path.isdir(path):
+            pending.extend(entry.path for entry in os.scandir(path))
+    return seen
+
+def manifest(paths):
+    return b"".join(os.fsencode(p.lstrip("/")) + b"\0" for p in sorted(paths))
+
+config_root = sys.argv[3]
+theme_roots = [os.path.join(config_root, name) for name in
+               ("alacritty", "kitty", "dwmterm", "gtk-3.0", "gtk-4.0", "qt5ct", "qt6ct")]
+theme_paths = archive_paths(theme_roots + [sys.argv[5]])
+managed_shell = os.path.realpath(os.path.join(config_root, "quickshell"))
+if any(os.path.commonpath([path, managed_shell]) == managed_shell for path in theme_paths):
+    sys.exit("A theme path targets managed Quickshell; back it up separately before updating")
+with open(sys.argv[1], "wb") as output:
+    output.write(manifest(theme_paths))
+sys.stdout.buffer.write(manifest(archive_paths(sys.argv[2:])))
 PYTHON
 tar -C / --null --no-recursion -cpf "$backup_dir/user.tar" \
     -T "$backup_dir/user-paths.nul" || exit 1
+tar -C / --null --no-recursion -cpf "$backup_dir/themes.tar" \
+    -T "$backup_dir/theme-paths.nul" || exit 1
 printf 'Recovery backup: %s\n' "$backup_dir"
 ```
 
@@ -365,7 +412,11 @@ source and configuration, not Fedora packages or all personal data. The user
 archive records the effective XDG paths, symlink layout, and the contents of
 referenced writable targets, including dotfiles outside the checkout. A missing
 or read-only link target stops the recipe; resolve it or back it up separately
-before updating. Keep the XDG parent-directory layout unchanged during recovery.
+before updating. Keep the XDG parent-directory layout unchanged during recovery. The separate
+`themes.tar` archive captures existing GTK2, GTK3/4, Qt5/6, Dwmterm, Alacritty, and Kitty
+configuration and writable symlink targets for selective post-install restoration.
+It does not include the managed Quickshell tree. Theme preferences held by running
+services or D-Bus are outside this file backup; close the session as instructed.
 
 For a clean tracked checkout, update and synchronize the installed files:
 
@@ -377,7 +428,8 @@ git pull --ff-only || exit 1
 ```
 
 Resolve local source changes before pulling. The installer preserves existing
-user TOML files, `config.h`, `.xinitrc`, and application configuration. It
+user TOML files, `config.h`, and `.xinitrc`. It reapplies theme integration
+keys in GTK/Qt and terminal configuration while preserving unrelated values. It
 replaces the managed Quickshell directory to match the installed helpers.
 Log out and select dwm again, then run:
 
@@ -397,19 +449,39 @@ recorded paths and builds the saved source in a separate directory, leaving the
 failed checkout available for inspection:
 
 ```bash
-test -f "$backup_dir/source.tar" && test -f "$backup_dir/user.tar" || exit 1
+test -f "$backup_dir/source.tar" && test -f "$backup_dir/user.tar" \
+    && test -f "$backup_dir/themes.tar" || exit 1
 restore_dir=$(mktemp -d "$HOME/kinetixos-restored.XXXXXX") || exit 1
 tar -C "$restore_dir" -xpf "$backup_dir/source.tar" || exit 1
 tar -C / --keep-directory-symlink -xpf "$backup_dir/user.tar" || exit 1
 source "$backup_dir/xdg.env"
 cd "$restore_dir" || exit 1
 ./install.sh --non-interactive --yes --profile recommended || exit 1
-./scripts/dev-sync-install.sh
+./scripts/dev-sync-install.sh || exit 1
+# Keep the next startup's automatic theme apply from rewriting restored files.
+# This uses the same source-hash suppression as Settings theme rollback.
+state_home=${XDG_STATE_HOME:-$HOME/.local/state}
+case "$state_home" in /*) ;; *) state_home=$HOME/.local/state ;; esac
+appearance_state=$state_home/kinetixos/appearance
+mkdir -p -- "$appearance_state" || exit 1
+chmod 700 -- "$appearance_state" || exit 1
+theme_hash=$(sha256sum -- "$XDG_CONFIG_HOME/kinetixos/themes.toml") || exit 1
+suppression=$(umask 077; mktemp "$appearance_state/.integration-suppress.XXXXXX") || exit 1
+printf '%s\n' "${theme_hash%% *}" >"$suppression" || exit 1
+mv -f -- "$suppression" "$appearance_state/integration-suppress" || exit 1
+# Reapply saved files after installation; managed Quickshell is excluded.
+tar -C / --keep-directory-symlink -xpf "$backup_dir/themes.tar" || exit 1
 ```
 
 Log in again and run `./scripts/dev-sync-install.sh --check` from the restored
-checkout. Keep both directories until runtime verification passes. This
-procedure does not downgrade RPMs, remove files created after the backup, or
+checkout. The suppression marker prevents automatic integration-file writes
+while `themes.toml` has the restored hash, including on first login; it does not
+freeze dwm's runtime theme. Selecting a theme in Settings, changing the theme
+source, or manually running `theme-apply.sh` can replace the restored integration
+values again. To explicitly resume automatic convergence without changing the
+source, remove `$appearance_state/integration-suppress` (reconstruct that path
+from the recovery block in a new shell). Keep both directories until runtime
+verification passes. This procedure does not downgrade RPMs, remove files created after the backup, or
 undo external service and firmware changes. Package update recovery is a
 separate operation in Settings; follow its recorded transaction guidance.
 

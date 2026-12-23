@@ -36,4 +36,3 @@ install:
 	install -Dm644 slick-greeter.conf                $(LIGHTDM_DIR)/slick-greeter.conf
 	install -Dm644 wallpaper.jpg                     $(PIXMAPS_DIR)/kinetixos.jpg
 	install -Dm644 ../branding/kinetixos-logo.png   $(PIXMAPS_DIR)/kinetixos-logo.png
-	rm -f $(PIXMAPS_DIR)/dwm-titus.jpg $(PIXMAPS_DIR)/dwm-titus-logo.png

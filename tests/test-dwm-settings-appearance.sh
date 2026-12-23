@@ -11,6 +11,9 @@ grep -Fqx 'theme = "macos-tahoe"   # ← change only this line to switch themes'
 fixture_themes=$work/fixture-themes.toml
 sed 's/^theme = "macos-tahoe"   #/theme = "nord"   #/' "$repo/config/themes.toml" >"$fixture_themes"
 
+export HOME=$work/home
+mkdir -p "$HOME"
+
 config_home=$work/config
 data_root=$work/data
 bin_dir=$work/bin

@@ -29,7 +29,14 @@ mapfile -t packages < <(
 		dwm_packages fedora required
 		dwm_packages fedora image-factory
 		dwm_packages fedora image-boot
+		# Official image additions; brave-origin is resolved by factory repos.
+		dwm_packages fedora image-desktop | awk '$0 != "brave-origin"'
 		dwm_packages fedora desktop
+		dwm_packages fedora recommended
+		dwm_packages fedora ci-smoke
+		dwm_packages fedora qml-validation
+		dwm_packages fedora wifi
+		DWM_IMAGE_FEDORA_RELEASE="$VERSION_ID" dwm_packages fedora theme-gtk
 		dwm_packages fedora system-management
 		dwm_packages fedora system-management-optional
 	} | awk 'NF' | sort -u
@@ -81,10 +88,14 @@ for package in lxqt-admin dnfdragora; do
 	dwm_packages fedora system-management-optional | grep -Fx "$package" >/dev/null
 	dwm_packages fedora optional | grep -Fx "$package" >/dev/null
 done
-for package in xsettingsd xkbset bubblewrap libseccomp; do
+for package in xsettingsd xkbset bubblewrap libseccomp NetworkManager-wifi wpa_supplicant wireless-regdb; do
 	dwm_packages fedora source-update | grep -Fx "$package" >/dev/null
 done
-[[ $("$repo/scripts/dwm-packages.sh" fedora source-update) == $'xsettingsd\nxkbset\nbubblewrap\nlibseccomp' ]]
+for profile in runtime-required required full source-update; do
+	for package in gnome-keyring gnome-keyring-pam; do
+		dwm_packages fedora "$profile" | grep -Fx "$package" >/dev/null
+	done
+done
 grep -Fq 'dwm_install_package_profile system-management' "$repo/install.sh"
 grep -Fq 'check_cmd "xsettingsd"' "$repo/scripts/check-deps.sh"
 grep -Fq 'xsetroot xkbset' "$repo/scripts/check-deps.sh"
@@ -106,3 +117,22 @@ printf '%s\n' "$missing_provider_packages" | grep -Fxq power-profiles-daemon
 
 printf 'Fedora required, desktop, and image package map: PASS (%s packages)\n' \
 	"${#packages[@]}"
+
+# Checkout installs use detected identity; factory checks can override it.
+for release in 44 45; do
+	for profile in recommended full; do
+		VERSION_ID=$release dwm_packages fedora "$profile" | grep -Fx Thunar >/dev/null
+	done
+	# Images and installs never add a COPR, so Path is never selected.
+	if VERSION_ID=$release dwm_packages fedora desktop-optional | grep -Fx path; then
+		exit 1
+	fi
+	VERSION_ID=$release dwm_packages fedora theme-gtk >"$work/profile"
+	if [[ $release == 45 ]]; then
+		if grep -Ex 'numix-gtk-theme|deepin-gtk-theme' "$work/profile"; then
+			exit 1
+		fi
+	else
+		grep -Ex 'numix-gtk-theme|deepin-gtk-theme' "$work/profile" >/dev/null
+	fi
+done

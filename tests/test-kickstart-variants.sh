@@ -30,6 +30,11 @@ required_repos=(
 )
 
 required_packages=(
+	NetworkManager-wifi
+	wpa_supplicant
+	wireless-regdb
+	fastfetch
+	python3-libdnf5
 	flatpak
 	maim
 	steam
@@ -56,10 +61,8 @@ required_packages=(
 	papirus-icon-theme
 	arc-theme
 	adw-gtk3-theme
-	numix-gtk-theme
 	yaru-gtk3-theme
 	yaru-gtk4-theme
-	deepin-gtk-theme
 	bluebird-gtk3-theme
 	PackageKit
 	PackageKit-glib
@@ -73,7 +76,7 @@ required_packages=(
 )
 
 mapfile -t mapped_fedora_packages < <(
-	ARCH=x86_64 dwm_packages fedora full | awk 'NF' | sort -u
+	DWM_IMAGE_FEDORA_RELEASE=45 ARCH=x86_64 dwm_packages fedora full | awk 'NF' | sort -u
 )
 
 dwm_packages fedora runtime-required | grep -Fx xclip >/dev/null
@@ -94,6 +97,7 @@ dwm_packages fedora desktop | grep -Fx xdg-desktop-portal-gtk >/dev/null
 dwm_packages fedora desktop | grep -Fx dbus-tools >/dev/null
 dwm_packages fedora desktop | grep -Fx inotify-tools >/dev/null
 dwm_packages fedora desktop | grep -Fx xsettingsd >/dev/null
+dwm_packages fedora recommended | grep -Fx nm-connection-editor >/dev/null
 if ARCH=x86_64 dwm_packages fedora full | grep -Fx nwg-look >/dev/null; then
 	printf 'Unavailable Fedora package leaked into the image package set: nwg-look\n' >&2
 	exit 1
@@ -124,6 +128,12 @@ done
 for ks in "$standard_ks" "$nvidia_ks"; do
 	if grep -Fxq nwg-look "$ks"; then
 		printf 'Unavailable Fedora package found in %s: nwg-look\n' "$ks" >&2
+		exit 1
+	fi
+	# Anaconda-generated installed overrides omit signing keys and mask the
+	# Fedora-owned defaults (under /usr/share/dnf5/repos.d on Fedora 45).
+	if grep -Eq '^repo --name="(updates|fedora-cisco-openh264)" .*--install' "$ks"; then
+		printf 'Official Fedora repositories must retain vendor signing-key configuration: %s\n' "$ks" >&2
 		exit 1
 	fi
 	for repo_line in "${required_repos[@]}"; do

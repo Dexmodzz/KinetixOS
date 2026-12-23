@@ -50,7 +50,7 @@ The primary release target is the Fedora desktop image:
 
 | Target | Current contract |
 | --- | --- |
-| Base media | Fedora 44 Server Network Install ISO as the Anaconda runtime |
+| Base media | Fedora 45 Server Network Install ISO as the Anaconda runtime |
 | Installation payload | Prebuilt compressed Fedora root filesystem, installed offline |
 | Session | Xorg with dwm and the managed Quickshell shell |
 | Variants | Standard and explicitly selected NVIDIA image |
@@ -67,6 +67,11 @@ for BIOS or UEFI. Drive selection and confirmation of destructive storage
 changes remain explicit in Anaconda; the public Kickstarts must not preselect
 or erase disks. Custom partitioning remains available.
 
+Fedora 45 is the primary image target. Fedora 44 remains supported for
+existing-system installs, source updates and desktop runtime compatibility.
+Legacy Fedora 44 compressed payloads may be repacked only with a matching
+Fedora 44 installer; cross-release installer/payload pairs must fail clearly.
+
 The existing-system installer supports Fedora and uses `dnf`/RPM. It must
 report the detected distribution and accept only `ID=fedora` before package
 installation or system changes. Every other operating-system identity must be
@@ -80,14 +85,77 @@ are not included by implication.
 The installed session must provide:
 
 - Standard dwm tiling, floating, monocle, tagging, focus, and monitor behavior.
-- Per-tag layout state and sizing.
+- Per-tag layout state and sizing, including tile gaps (zero by default).
+  Settings > Appearance must offer layout selection and master sizing without
+  replacing existing hotkeys. State updates are event-driven; changes name the
+  edited monitor and view so stale requests cannot affect another tag. Layout
+  state is session-local; desktop font/text scale retains its preview workflow.
 - EWMH desktop and active-window integration for external bars and tools.
 - Xinerama multi-monitor support.
 - Window swallowing.
 - Per-client size factors and stack reordering.
-- Real and fake fullscreen behavior.
+- Real and fake fullscreen behavior. A managed window matching a
+  `fullscreen=1` TOML rule opens in true fullscreen on its assigned monitor,
+  with zero borders and no reserved panel area. The rule applies at management
+  time or once when a title first matches a fullscreen rule. It preserves normal
+  fullscreen exit and does not change the tag layout. Late title matching does
+  not reassign tags or monitors. A `fakefullscreen=1` rule uses the same
+  monitor-sized borderless geometry and panel hiding without advertising
+  `_NET_WM_STATE_FULLSCREEN`. It takes precedence over `fullscreen=1` in the
+  same rule. While active, application fullscreen requests do not advertise
+  fullscreen or cancel the geometry; `togglefakefullscreen` exits to the saved
+  window state. The existing fake-fullscreen shortcut behavior is otherwise
+  unchanged. Neither rule modifies application settings files.
+- A managed window rule with `ignoresizehints=1` bypasses ICCCM min/max/base,
+  increment, and aspect size constraints and disables fixed-hint auto-floating.
+  Last matching rule wins; only integer `1` enables it. Reevaluate on title
+  changes, retain the setting with its window across swallowing, and preserve
+  existing size-hint behavior when disabled. It does not change application
+  rendering resolution.
+- Unmanaged overlays explicitly matched by an `alwaysontop=1` runtime rule
+  appear above real fullscreen clients without becoming managed or taking focus.
+  Ordinary shell popups and EWMH above hints retain their existing priority.
 - Window icons from `_NET_WM_ICON`.
+- A searchable window overview with individual cards across all tags. The
+  default Super+Tab binding toggles it; upgrades preserve existing user hotkey
+  files and document the one-entry migration. Selecting
+  a card chooses its actual monitor, retains an already-visible assigned tag
+  or selects its lowest assigned tag, and focuses the existing window without
+  changing assignments. Keyboard selection and Escape dismissal are supported.
+  The overview tracks clients through X11 events only while open and releases
+  its window list and delegates when closed. Static window thumbnails are
+  captured once per opening in a bounded helper outside dwm's event loop, with
+  XRender scaling to at most 320x180 before readback. Capture uses existing
+  compositor pixmaps, never changes redirection, and falls back to icon/title
+  cards when unavailable. Search, metadata changes and repaints do not recapture.
+  Closing cancels capture and removes private temporary images. No capture
+  polling or thumbnail activity is allowed while closed.
+- Keyboard layout group state for the panel, when the X server has XKB. dwm
+  selects `XkbStateNotify` for group changes (the group comes from the event)
+  and new keyboard, map, names and controls notifications (a full re-read; map
+  covers `xmodmap` adding or dropping groups), and publishes on the root window
+  only values that changed:
+  `_DWM_KEYBOARD_GROUP` (CARDINAL: effective group wrapped into range, group
+  count from the keyboard controls), `_DWM_KEYBOARD_GROUP_NAMES` (UTF8_STRING,
+  one NUL-terminated name per group) and `_DWM_KEYBOARD_SYMBOLS` (the loaded
+  keymap's symbols name). `_XKB_RULES_NAMES` is only a hint and never sets the
+  group count. A client switches by setting the 8-bit root property
+  `_DWM_KEYBOARD_GROUP_REQUEST` to `next`, `prev` or a zero-based group index;
+  dwm reads at most 16 bytes and deletes the value in the same read; a longer
+  value is deleted under a server grab, so a newer request is never lost. It
+  ignores invalid (including NUL inside the value) or out-of-range values, and
+  requests set before dwm reads the previous one coalesce. Switches
+  change the locked group, so a held group-shift key or latch still adds to the
+  effective group until released. The `cyclelayout` func (`i=1` or `i=-1`)
+  cycles the same way. Without XKB the properties are removed and requests are
+  ignored.
 - Configured border suppression and cursor-warp behavior.
+- Optional native titlebars for floating windows and floating layouts, disabled
+  by default. The themes.toml appearance section controls enablement and an
+  allowed workspace mask. A titlebar provides mouse movement and the normal
+  dwm close action, reserves visible space above the client, follows its theme
+  and geometry, and hides on unselected tags and in fullscreen. Existing tiled
+  behavior, client ownership and window assignments are preserved.
 - Stable handling of applications that omit optional X properties.
 
 ### 5.2 Runtime Configuration
@@ -128,11 +196,22 @@ managed shell must create one `PanelWindow` for every active screen so each
 monitor has a bar. The per-screen Quickshell `Variants` design must share its
 state providers and be explicitly profiled to show that it remains near idle.
 
-The managed shell requires Quickshell 0.3.0 or Fedora 44's compatible
+The managed shell requires Quickshell 0.3.0 or Fedora 44/45's compatible
 `0.2.1^git20260209.dacfa9d` snapshot. That Fedora snapshot contains the
 `PopupWindow.grabFocus` API used by the shell; an unpatched upstream 0.2.1 is
-not sufficient. Anchored control popups
-must close on Escape and on a click outside their visible card under X11.
+not sufficient. Update Center opens as a popup anchored beneath its panel icon,
+with content-based sizing and bounds clamped to the active screen. Its
+Settings tab offers a persistent Float update terminal toggle that applies to
+the next update or recovery terminal; those terminals default to tiled.
+Update Center and the other anchored control popups must close on Escape and
+on a click outside their visible card under X11.
+Calendar and Weather are optional panel widgets, disabled by default. Their
+visibility uses the shared panel-settings protocol, preserving older files.
+Calendar uses the shared clock, supports month navigation and highlights today.
+Weather requires an explicit city and Fetch action, uses a bounded HTTPS JSON
+request, never automatically geolocates or polls, and preserves the last report
+on failure. Both popups use normal Escape and click-away dismissal.
+
 Visible shell surfaces must be opaque and follow the active theme selected in
 the user `themes.toml` file. A theme may select an optional style profile
 (`style = "NAME"` with a `[style.NAME]` section in the same file) that supplies
@@ -218,7 +297,10 @@ The supported installation flow must:
 10. Set ownership to the invoking user for files in that user's home.
 11. Support repeated execution without destructive side effects.
 12. Print a summary, skipped optional features, and actionable next steps.
-13. Offer interactive Xorg display setup when installation runs inside an
+13. Provide automatic time synchronization through systemd-timesyncd by default.
+    Preserve an existing enabled or active alternative provider and explicit
+    systemd-timesyncd masks on existing systems. Dedicated images use timesyncd.
+14. Offer interactive Xorg display setup when installation runs inside an
     active X11 session. The setup must support resolution, refresh rate,
     position, rotation, primary-output selection, and compatible TearFree
     drivers; preview changes with rollback; and preserve existing system Xorg
@@ -253,7 +335,11 @@ It must not enable any other third-party repository.
 
 The Fedora Kickstart image profiles separately predeclare the four image
 repository groups required by that product: Fedora, RPM Fusion, Brave Browser,
-and MWT Packages. They must not enable a COPR repository. Their inclusion is validated as
+and MWT Packages. They must not enable a COPR repository. Gamescope comes from
+the official Fedora repositories, and Thunar is the fresh-account file-manager
+default on every supported Fedora release. Core profiles seed its folder
+default only if it is already installed. Existing user-selected file-manager
+preferences remain supported. Repository inclusion is validated as
 part of the reviewed ISO profile rather than inferred from existing-system
 installer approval.
 
@@ -284,6 +370,18 @@ contract for every developer deployment. Every live update must:
 5. After a required session restart, verify that the new dwm executable is
    active and that the graphical-session and XDG autostart lifecycle starts
    tray clients for the new X11 session.
+
+### 5.5.1 Optional AI assistance
+
+Ship the customization and read-only diagnosis skills with the
+managed user data, with an optional noarch RPM for independent skill updates.
+Prefer the system package when present. Retarget only links to the two managed
+skill trees; preserve custom agent skill paths.
+Offer crash diagnosis only after an explicit notification action; keep X11
+`_NET_WM_PING` hang detection opt-in. Preserve agent approval and sandbox policy,
+keep untrusted window titles out of prompts, and never kill an application-supplied
+PID. The Settings frontend remains unprivileged. Optional agent installation
+uses an existing mise installation without adding system repositories.
 
 ### 5.6 Build System
 
@@ -408,9 +506,18 @@ be validated against the supported Fedora release.
 Runtime dependencies are classified as:
 
 - Core: an X11 server/session, D-Bus session support, one usable terminal
-  emulator, and the tools required by configured core keybindings. Alacritty
-  is the preferred emulator, with the existing supported-terminal fallback
-  chain retained when Alacritty is unavailable.
+  emulator, the GNOME Keyring packages for credential storage
+  (`gnome-keyring` and `gnome-keyring-pam`), and the tools required by configured
+  core keybindings. Alacritty is the preferred emulator, with the existing
+  supported-terminal fallback chain retained when Alacritty is unavailable.
+  Source synchronization must reconcile the keyring pair even without
+  Quickshell installed, while keeping desktop-only update dependencies gated
+  on Quickshell. Dependency diagnostics must report a missing daemon or PAM
+  package and offer the installer repair path. Automatic keyring unlock at
+  password login also requires the display manager's PAM stack to load
+  `pam_gnome_keyring.so` and matching account/keyring passwords. Installing the
+  package pair does not configure PAM services. Autologin and `startx` do not
+  supply a password to this PAM path.
 - Recommended desktop: Alacritty, Quickshell, Picom, Feh, Dex, a polkit agent,
   notification tools, audio controls, screenshot tooling, Nerd/emoji fonts,
   Flatpak with its GTK portal, the Phase 6 system-management runtime
@@ -464,6 +571,10 @@ the invoking user's home directory, using `boot$DATE.txt` or
 
 Repairs require an explicit confirmation. User repairs are limited to known
 desktop and audio components plus launching the interactive dependency flow.
+Dependency repair installs only missing Fedora packages from the trusted installed
+package map, with administrator authorization and interactive DNF confirmation.
+It preserves managed desktop files, installation receipts, and desktop update
+status, and refuses to proceed while a desktop transaction is unfinished.
 Failed user and system services are displayed as individual rows with Start,
 Stop, Restart, Disable, and Enable actions. A service action is allowed only
 while that exact `.service` unit is in the corresponding failed-unit set;
@@ -494,6 +605,13 @@ requiring a reboot. The application must use a hybrid integration model:
 - Providers and delegated administration tools target Fedora. Missing Fedora
   capabilities must expose a clean unavailable or unsupported state rather
   than failing the entire application.
+
+The panel Update Center delegates confirmed Fedora updates to the installed,
+root-owned DNF5 through sudo in a terminal. It must preserve DNF's native output
+and transaction confirmation, reuse existing authorization where possible, and
+never supply automatic consent. PackageKit remains the read-only discovery API
+and handles recovery of its existing operations; native DNF retries must not
+acknowledge unrelated PackageKit work or claim an interrupted attempt succeeded.
 
 The Settings platform must distinguish:
 
@@ -594,12 +712,23 @@ files, install and verify them, and activate Quickshell through the managed
 control path. Personal TOML, application settings, `.xinitrc`, and `config.h`
 remain preserved. Mutable source commands run in a Bubblewrap/libseccomp build
 sandbox without host authorization services or socket access; sandbox setup
-failure stops the update instead of running an unconfined build. Git checkouts
-must be clean, on `main`, and fast-forwardable;
-linked worktrees require the documented source update procedure.
+failure stops the update instead of running an unconfined build.
 
-A root-owned installed helper accepts only the destinations, file types, modes,
-link targets, and dependency capabilities recorded by the installed manifest.
+Desktop GUI updates must build a fixed official upstream revision independently
+of the local source checkout. Local Git branches, edits, ignored or generated
+files, worktree metadata, and divergent history must not block installation
+updates. Replace the managed data and shell trees transactionally, retaining the
+complete previous data tree for recovery. Preserve Git metadata and unrelated
+files in the data directory without advancing local Git HEAD, and leave external
+source checkouts untouched. Continue validating installation paths, ownership,
+authorization, and transaction integrity before replacement.
+
+A root-owned installed helper accepts existing managed destinations and additions
+within its desktop-owned namespaces: dwm-prefixed commands and helpers, `kinetixos-release`, Dwm
+application themes and Qt palettes, Capitaine cursors, and KinetixOS licenses.
+New files must not overwrite an unmanaged destination. Retired files are removed
+only if they still match the previous receipt. Missing trusted directories are
+created as root-owned 0755 directories; recovery may leave empty directories.
 Administrator approval authorizes replacement contents at those destinations,
 including the dwm binary, commands, and privileged helpers. Candidate hashes
 verify the new payload; they do not have to match the previous installation.
@@ -608,14 +737,19 @@ the previous files and manifest for rollback. Each authorized apply is bound to
 its prepared archive digest and confirmed revision; substitutions during
 authorization are rejected.
 It never executes a staged Makefile or repository helper as root. Changes to
-that installation layout or dependency allowlist require the source installer
-to establish the new contract. Authorization uses polkit and requires one visible approval per update or
-explicit recovery operation. A root-owned helper retains that approval only
-for the transaction. Updates bind the operation, generation, and selected
-revision; recovery remains limited to the original operation and its owner.
+installation roots still require the source installer. Changes to the release's
+build/source-update package list are handled within the reserved transaction:
+only validated RPM names are passed to DNF, and the resulting manifest must
+match that prepared list. DNF owns package recovery; desktop rollback does not
+uninstall packages. After explicit update or recovery confirmation, authorization
+reuses an existing non-interactive sudo grant when available. Otherwise it uses
+polkit for one visible approval. The updater must not create passwordless sudo
+rules, store passwords, or change configured credential timeouts. A root-owned helper
+retains its operation-bound authorization only for the transaction. Updates bind
+the operation, generation, and selected revision; recovery remains limited to the original operation and its owner.
 A private pipe carries at most eight allowlisted phase requests; EOF, completion,
 or the one-hour session deadline ends the grant. Passwords are never saved, and
-there is no blanket authorization cache for other programs or updates.
+the updater creates no blanket authorization cache for other programs or updates.
 Existing installations bootstrap this support through the source
 installer; the GUI does not elevate a repository copy.
 
@@ -676,6 +810,23 @@ Settings closes; no recurring compositor-state poll is required.
 
 ### 5.11 Fedora Image Contract
 
+Fresh standard and NVIDIA images must include fastfetch and DNF5 defaults that
+make interactive update/upgrade confirmation default to Yes without enabling
+blanket `assumeyes`. Existing administrator configuration retains precedence.
+
+The first package update is offered after real repository access becomes
+available, preserving offline installation and a usable offline desktop. It
+requires visible authorization and DNF transaction confirmation, reports
+progress/failure, and records completion only after success. Failure, denied
+authorization, package-manager contention and interrupted connectivity permit
+retry. Completion persists across logins; reboot is never automatic.
+
+Before that update, bounded mirror measurements must consider throughput and
+connection time on the installed user's network. Select only mirrors from the
+configured repository service, preserve signature verification and fallback
+mirrors, and retain defaults for unsupported or failed measurements. Never
+capture builder-specific mirror selections. See [INITIAL-UPDATE.md](docs/INITIAL-UPDATE.md).
+
 Released Fedora images must be based on the Fedora Server Network Install ISO,
 not a Live ISO. The image builder embeds this repository and the selected
 Kickstart while preserving the upstream Anaconda installation environment.
@@ -725,6 +876,39 @@ Kickstart syntax and static ISO construction checks are necessary but not
 sufficient. A released image must record its Fedora source image and checksum,
 architecture, firmware mode, variant, package-resolution result, completed
 Anaconda install, first boot, and hardware limitations.
+
+### Optional clipboard-history privacy contract
+
+Clipboard history is opt-in and text-only. A separate unprivileged
+`dwm-clipboard-observer` backend observes XFixes CLIPBOARD ownership events;
+it never observes PRIMARY and never imports an existing clipboard on startup.
+The C window-manager event loop does not perform clipboard work. The backend
+uses existing libxcb runtime libraries and XRes 1.2 server-supplied local client
+PIDs, not window titles, WM_CLASS, active-window guesses or _NET_WM_PID.
+
+Before requesting text, verify same-user process identity and bounded TARGETS
+metadata. Reject sensitive-content markers and identifiable password-manager
+executables or launch arguments, including Bitwarden and KeePass-family apps.
+Inspect bounded same-user parent ancestry to exclude clipboard helpers still
+owned by those applications. Missing XRes/XFixes, remote displays, failed
+identity reads, timeouts, malformed or oversized replies, INCR transfers and
+ownership changes fail closed. Rejected owners' text is not requested or logged.
+
+Ordinary browser and terminal copies remain eligible by explicit maintainer
+choice. Unmarked password-manager browser-extension copies and secrets copied
+from a terminal or detached generic helper can be indistinguishable from normal
+text and may enter history. The frontend must disclose this limitation before
+opt-in. Marker-based exclusion and identifiable-application filtering are
+best-effort retention protections, not a guarantee to detect every password.
+
+Only admitted UTF-8 payloads of at most 65,536 bytes are emitted to the frontend.
+Capture defaults off independently of optional disk persistence; the frontend
+must stop the observer when disabled and must not fall back to a raw clipboard
+text listener. Older, unfiltered history cannot be imported. A separate frontend
+change must document opt-in, retention, deletion and migration before enabling
+this backend. X11 does not preserve provenance after another application
+recopies text, and this is not protection against hostile same-session clients.
+See `docs/CLIPBOARD-PRIVACY.md` for policy, source evidence, protocol and tests.
 
 ## 6. Filesystem and Installation Contract
 
@@ -789,6 +973,11 @@ configuration and unrelated application configuration by default.
 - Third-party executable installers must run as the target user in an isolated
   staging directory. Both the reviewed installer and resulting binary must
   match repository-pinned checksums before the binary is installed.
+- The explicitly requested optional AI agent path in Section 5.5.1 is an
+  exception to the preceding download/checksum requirements: the desktop user
+  delegates installation to their existing mise and its registry verification.
+  These agent artifacts are not pinned or checksum-reviewed by KinetixOS.
+  This exception adds no system repositories and never runs as root.
 - Do not run user configuration or desktop helpers as root.
 - Quote paths and arguments that may contain whitespace.
 - Prevent command injection through distribution metadata, configuration
@@ -871,6 +1060,10 @@ In a real or nested X11 session:
 - Compressed-image installation completes without Internet access or package
   selection. Required desktop packages, screenshot/clipboard tools, fonts,
   themes and Gear Lever runtimes are present in the captured filesystem.
+- Both variants explicitly require NetworkManager-wifi, wpa_supplicant and
+  wireless-regdb. Capture verifies their RPMs, usable Wi-Fi plugin and regulatory
+  database and records package versions. Installed-VM qualification repeats
+  these checks; physical radio association remains a separate hardware claim.
 - Capture removes factory accounts, temporary authorization, machine identity
   and storage state, and retains the boot files needed by both firmware paths.
 - At least the standard image completes Anaconda installation in a VM, reboots,
@@ -903,7 +1096,9 @@ Brave Origin and Herdr provisioning, image-viewer defaults, and the PackageKit
 backport identity error that blocks update actions despite readable discovery.
 It also measures and reduces offline installer media-check/startup/extraction
 cost. Requirements marked Phase 8 are planned acceptance targets, not claims
-about the already published ISO. Fedora 44 and X11 remain the supported scope.
+about the already published ISO. Fedora 45 is the image target, with Fedora 44
+compatibility retained; X11 remains required. Qualification results are recorded separately and must not be
+inferred from this target declaration.
 
 ## 11. Definition of Done
 

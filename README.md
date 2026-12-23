@@ -15,7 +15,7 @@ Control Center and Settings cover the daily tasks without editing files.
 
 It is built on a patched [dwm](https://dwm.suckless.org/) window manager and a
 [Quickshell](https://quickshell.org/) shell, and runs on X11. Fedora Linux
-(currently Fedora 44, x86_64) is the only supported platform.
+(currently Fedora 45, x86_64; Fedora 44 remains compatible) is the only supported platform.
 
 ## What You Get
 
@@ -26,6 +26,8 @@ It is built on a patched [dwm](https://dwm.suckless.org/) window manager and a
 | **Ready-to-use apps** | Brave Origin browser, Thunar file manager, Alacritty terminal, Celluloid and mpv for media, sxiv for images, Gear Lever for AppImages. |
 | **Easy to learn** | An on-screen keybind viewer (<kbd>Super</kbd> + <kbd>/</kbd>), built-in diagnostics and a System Health view. |
 | **Your settings stay yours** | Hotkeys, themes and window rules are plain TOML files that reload when you save them, and upgrades never overwrite them. |
+| **Window overview** | <kbd>Super</kbd> + <kbd>Tab</kbd> opens a searchable overview of the windows on every tag. |
+| **Optional extras** | Clipboard history, floating titlebars, and calendar and weather widgets, all off by default. |
 | **Desktop updates** | Settings -> System checks for new KinetixOS versions and installs them with progress and recovery. |
 
 ## Install
@@ -33,7 +35,7 @@ It is built on a patched [dwm](https://dwm.suckless.org/) window manager and a
 | You have... | Use | Guide |
 | --- | --- | --- |
 | A new or spare computer (or VM) | The installer ISO | [Installer ISO](#installer-iso) |
-| Fedora 44 already installed | `install.sh` | [Existing Fedora system](#existing-fedora-system) |
+| Fedora 45 or 44 already installed | `install.sh` | [Existing Fedora system](#existing-fedora-system) |
 
 Full details: [Installation Guide](docs/src/content/install.md).
 
@@ -180,8 +182,16 @@ To build the installer ISOs yourself, follow [RELEASING.md](docs/RELEASING.md).
 - [Theming](docs/src/content/theming.md)
 - [Control Center](docs/src/content/control-center.md)
 - [Settings](docs/src/content/settings.md)
+- [Desktop Dependencies](docs/src/content/dependencies.md)
+- [Updates](docs/src/content/updates.md)
 - [How KinetixOS Works](docs/src/content/patches.md)
 - [Troubleshooting](docs/src/content/troubleshooting.md)
+
+## AI assistance
+
+Packaged customization and diagnosis skills, optional crash/hang diagnosis, and
+agent setup are documented in [AI assistance](docs/AI-ASSIST.md). Open Settings >
+AI assistant or run `dwm-agent setup`. Diagnosis preserves normal agent approvals.
 
 ## Contributing
 

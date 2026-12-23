@@ -3,9 +3,9 @@ set -eu
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 screen_geometry=${DWM_SETTINGS_TEST_SCREEN_GEOMETRY:-1280x800x24}
-expected_window_width=${DWM_SETTINGS_EXPECTED_WINDOW_WIDTH:-${screen_geometry%%x*}}
-screen_dimensions=${screen_geometry#*x}
-expected_window_height=${DWM_SETTINGS_EXPECTED_WINDOW_HEIGHT:-${screen_dimensions%%x*}}
+# The shipped window rule floats Settings at its preferred size.
+expected_window_width=${DWM_SETTINGS_EXPECTED_WINDOW_WIDTH:-920}
+expected_window_height=${DWM_SETTINGS_EXPECTED_WINDOW_HEIGHT:-640}
 
 for command_name in Xvfb dbus-monitor dbus-run-session glib-compile-schemas \
 	gsettings inotifywait python3 quickshell xdotool xinput xkbset xprop pgrep getconf; do
@@ -384,6 +384,7 @@ cp "$repo/scripts/dwm-settings-provider" "$repo/scripts/dwm-system-health" \
 	"$repo/scripts/dwm-display-setup" \
 	"$repo/scripts/dwm-quickshell-controlcenter" "$repo/scripts/dwm-quickshell-controls" \
 	"$repo/scripts/dwm-quickshell-network" "$repo/scripts/dwm-diagnostics" \
+	"$repo/scripts/dwm-packages.sh" \
 	"$repo/scripts/dwm-default-apps" "$repo/scripts/dwm-xdg-autostart" \
 	"$repo/scripts/dwm-settings-appearance" "$repo/scripts/dwm-settings-wallpaper" \
 	"$repo/scripts/dwm-settings-font" "$repo/scripts/dwm-settings-personalization" \
@@ -391,6 +392,13 @@ cp "$repo/scripts/dwm-settings-provider" "$repo/scripts/dwm-system-health" \
 	"$repo/scripts/dwm-panel-settings" "$repo/scripts/dwm-accessibility-settings" \
 	"$repo/scripts/theme-apply.sh" \
 	"$repo/scripts/dwm-terminal" "$repo/scripts/dwm-lock" "$data_home/kinetixos/scripts/"
+
+# Fail if the isolated health backend silently loses dependency diagnostics.
+HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home XDG_RUNTIME_DIR=$runtime \
+	"$data_home/kinetixos/scripts/dwm-system-health" scan-user >"$work/dependencies.tsv"
+for package in gnome-keyring gnome-keyring-pam; do
+	grep -F "$(printf '\tdependency-package-%s\t' "$package")" "$work/dependencies.tsv" >/dev/null
+done
 
 input_discovery_fixture=$config_home/kinetixos/input-discovery-fixture
 mv "$data_home/kinetixos/scripts/dwm-settings-input" \
@@ -1626,9 +1634,9 @@ done
 
 DISPLAY=$display xdotool windowactivate --sync "$window"
 
-# These offsets target the first "displays" section entry below the shared
-# large-surface header and search field.
-DISPLAY=$display xdotool mousemove "$((x + 120))" "$((y + 210))" click 1
+# These offsets target the first "displays" section entry below the compact
+# header and search field.
+DISPLAY=$display xdotool mousemove "$((x + 60))" "$((y + 61))" click 1
 section=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
 	XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings currentSection)
 [ "$section" = displays ]
@@ -1641,6 +1649,22 @@ while [ "$i" -lt 100 ]; do
 done
 [ "$(settings_defaults_watch_count)" -eq 0 ]
 [ "$(settings_autostart_watch_count)" -eq 0 ]
+# Displays uses the same power subscription for physical battery changes.
+i=0
+while [ "$i" -lt 100 ]; do
+	[ "$(settings_power_gsettings_watch_count)" -eq 1 ] && break
+	i=$((i + 1))
+	sleep 0.05
+done
+[ "$(settings_power_gsettings_watch_count)" -eq 1 ]
+
+DISPLAY=$display xdotool windowactivate --sync "$window"
+DISPLAY=$display xdotool type --delay 20 network
+test_stage='validating network and Bluetooth settings'
+section=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+	XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings currentSection)
+[ "$section" = network ]
+
 i=0
 while [ "$i" -lt 100 ]; do
 	if ! pgrep -af '[d]wm-quickshell-controlcenter([.]real)? (power-snapshot|power-watch)$' |
@@ -1652,17 +1676,10 @@ while [ "$i" -lt 100 ]; do
 done
 if pgrep -af '[d]wm-quickshell-controlcenter([.]real)? (power-snapshot|power-watch)$' |
 	grep -F "$data_home/kinetixos/scripts/dwm-quickshell-controlcenter" >/dev/null; then
-	printf 'Settings-owned power work remained active after leaving Power\n' >&2
+	printf 'Settings-owned power work remained active after leaving Power and Displays\n' >&2
 	exit 1
 fi
 [ "$(settings_power_gsettings_watch_count)" -eq 0 ]
-
-DISPLAY=$display xdotool windowactivate --sync "$window"
-DISPLAY=$display xdotool type --delay 20 network
-test_stage='validating network and Bluetooth settings'
-section=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
-	XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings currentSection)
-[ "$section" = network ]
 
 i=0
 while [ "$i" -lt 100 ]; do
@@ -2053,6 +2070,69 @@ while [ "$i" -lt 100 ]; do
 	sleep 0.05
 done
 [ "$panel_volume" = true ]
+
+panel_keyboard=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+	XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings panelWidgetEnabled keyboard-layout)
+[ "$panel_keyboard" = true ]
+for keyboard_value in false true; do
+	i=0
+	while [ "$i" -lt 100 ]; do
+		DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+			XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings panelWidgetSet keyboard-layout "$keyboard_value" \
+			>/dev/null 2>&1 || true
+		panel_keyboard=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+			XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings panelWidgetEnabled keyboard-layout 2>/dev/null || true)
+		[ "$panel_keyboard" = "$keyboard_value" ] && break
+		i=$((i + 1))
+		sleep 0.05
+	done
+	[ "$panel_keyboard" = "$keyboard_value" ]
+	if [ "$keyboard_value" = false ]; then
+		expected=$(printf 'keyboard-layout\tdisabled')
+		grep -Fqx "$expected" "$config_home/kinetixos/panel-widgets.conf"
+	elif grep -Fq keyboard-layout "$config_home/kinetixos/panel-widgets.conf"; then
+		printf 'Enabled keyboard-layout widget was written to panel-widgets.conf\n' >&2
+		exit 1
+	fi
+done
+
+panel_seconds=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+	XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings panelOptionEnabled clock-seconds)
+[ "$panel_seconds" = false ]
+i=0
+while [ "$i" -lt 100 ]; do
+	# Repeat the set: the model ignores it while the reset is still settling.
+	DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+		XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings panelOptionSet clock-seconds true \
+		>/dev/null 2>&1 || true
+	panel_seconds=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+		XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings panelOptionEnabled clock-seconds 2>/dev/null || true)
+	[ "$panel_seconds" = true ] && break
+	i=$((i + 1))
+	sleep 0.05
+done
+[ "$panel_seconds" = true ]
+expected=$(printf 'option\tclock-seconds\tenabled')
+grep -Fqx "$expected" "$config_home/kinetixos/panel-widgets.conf"
+# "Show all widgets" (reset) must leave the seconds option alone.
+DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+	XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings panelWidgetsReset >/dev/null 2>&1 || true
+sleep 0.5
+panel_seconds=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+	XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings panelOptionEnabled clock-seconds 2>/dev/null || true)
+[ "$panel_seconds" = true ]
+grep -Fqx "$expected" "$config_home/kinetixos/panel-widgets.conf"
+i=0
+while [ "$i" -lt 100 ]; do
+	DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+		XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings panelOptionSet clock-seconds false >/dev/null 2>&1 || true
+	panel_seconds=$(DISPLAY=$display HOME=$home XDG_CONFIG_HOME=$config_home XDG_DATA_HOME=$data_home \
+		XDG_RUNTIME_DIR=$runtime quickshell ipc --path "$config" call settings panelOptionEnabled clock-seconds 2>/dev/null || true)
+	[ "$panel_seconds" = false ] && break
+	i=$((i + 1))
+	sleep 0.05
+done
+[ "$panel_seconds" = false ]
 
 test_stage='validating desktop personalization Settings lifecycle'
 personalization_status=idle

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/dwm-packages.sh
+source "$SCRIPT_DIR/dwm-packages.sh"
+
 format=human
 required_fail=0
 optional_fail=0
@@ -65,10 +69,12 @@ optional_missing() {
 	local id=$1
 	local label=$2
 	local detail=${3:-$2}
+	local repair_id=${4-install-dependencies}
+	local repair_label=${5-Open dependency installer}
 
 	optional_fail=$((optional_fail + 1))
 	if [[ $format == health-tsv ]]; then
-		emit_health warn "$id" "$label" "$detail" install-dependencies "Open dependency installer"
+		emit_health warn "$id" "$label" "$detail" "$repair_id" "$repair_label"
 	else
 		printf '  degraded %s\n' "$label"
 	fi
@@ -84,6 +90,18 @@ check_required_cmd() {
 	else
 		required_missing "dependency-command-$1" "$1" "$1 is required but missing"
 	fi
+}
+
+check_keyring() {
+	local package
+	while IFS= read -r package; do
+		if have_cmd rpm && rpm -q "$package" >/dev/null 2>&1; then
+			ok "dependency-package-$package" "$package" "$package is installed"
+		else
+			required_missing "dependency-package-$package" "$package" \
+				"Install $package for secret storage and automatic keyring unlock at password login; then log out and back in"
+		fi
+	done < <(dwm_packages fedora keyring)
 }
 
 check_optional_cmd() {
@@ -159,7 +177,7 @@ check_herdr() {
 	elif [[ -n ${HOME:-} && -x $path ]]; then
 		ok herdr "Herdr workspace" "$path is available"
 	else
-		optional_missing herdr "Herdr workspace" "Install with install-herdr; dwm-terminal will use the outer terminal directly"
+		optional_missing herdr "Herdr workspace" "Install with install-herdr; dwm-terminal will use the outer terminal directly" "" ""
 	fi
 }
 
@@ -170,7 +188,12 @@ check_path_optional() {
 	if [[ -e $path ]]; then
 		ok "$id" "$path" "$path exists"
 	else
-		optional_missing "$id" "$path" "$path is missing"
+		if [[ $format == health-tsv ]]; then
+			optional_fail=$((optional_fail + 1))
+			emit_health warn "$id" "$path" "$path is missing; restore it with the source installer"
+		else
+			optional_missing "$id" "$path" "$path is missing"
+		fi
 	fi
 }
 
@@ -191,6 +214,7 @@ main() {
 		check_required_cmd "$cmd"
 	done
 	check_terminal
+	check_keyring
 
 	if [[ $format == human ]]; then
 		printf '\nOptional desktop\n'
