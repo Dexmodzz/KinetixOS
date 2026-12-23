@@ -541,6 +541,9 @@ check-layout-settings: all
 	$(call run_managed_test,dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/test-layout-settings.py)
 	$(call run_managed_test,dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24 -screen 1 800x600x24 +xinerama" python3 tests/test-layout-settings.py)
 	$(call run_managed_test,dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/test-layout-capabilities.py)
+check-close-focus: all
+	$(call run_managed_test,dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/test-close-focus.py)
+
 check-window-overview: all
 	$(call run_managed_test,dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/test-window-overview.py)
 	$(call run_managed_test,dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24 -screen 1 800x600x24 +xinerama" python3 tests/test-window-overview.py)
@@ -889,6 +892,7 @@ check: check-picom check-picom-xvfb
 	$(MAKE) check-titlebars
 	$(MAKE) check-layout-settings
 	$(MAKE) check-window-overview
+	$(MAKE) check-close-focus
 	$(MAKE) check-quickshell-launcher
 	$(MAKE) check-quickshell-tahoe
 	$(MAKE) check-quickshell-dock-xvfb
@@ -972,3 +976,4 @@ check: check-picom check-picom-xvfb
 .PHONY: check-titlebars
 .PHONY: check-layout-settings
 .PHONY: check-window-overview
+.PHONY: check-close-focus

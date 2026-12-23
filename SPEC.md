@@ -89,6 +89,8 @@ are not included by implication.
 The installed session must provide:
 
 - Standard dwm tiling, floating, monocle, tagging, focus, and monitor behavior.
+  Closing the focused window selects the window now under the pointer when the
+  closed one was there, and otherwise the most recently focused window.
 - Per-tag layout state and sizing, including tile gaps (zero by default).
   Settings > Appearance must offer layout selection and master sizing without
   replacing existing hotkeys. State updates are event-driven; changes name the

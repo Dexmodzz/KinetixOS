@@ -6,6 +6,15 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
+### Fixed
+
+- Closing a window no longer always selects the main window. Focus moves to the
+  window that takes its place under the pointer, or else to the last one used,
+  so closing several windows in a row no longer closes the wrong one. A window
+  that closes in the background leaves the focus alone.
+
 ## [1.1.0] - 2026-12-23
 
 ### Changed
