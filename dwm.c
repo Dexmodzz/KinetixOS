@@ -240,6 +240,8 @@ static void focusmon(const Arg *arg);
 static void focusstack(const Arg *arg);
 static pid_t getparentprocess(pid_t p);
 static int getrootptr(int *x, int *y);
+static int pointerinclient(Client *c);
+static Client *clientunderpointer(void);
 static int atomlistcontains(const Atom *atoms, unsigned long nitems, Atom atom);
 static unsigned long getatomproplist(Client *c, Atom prop, Atom *atoms, unsigned long maxitems, int *truncated);
 static unsigned long getwinatomproplist(Window win, Atom prop, Atom *atoms, unsigned long maxitems, int *truncated);
@@ -2135,6 +2137,31 @@ getrootptr(int *x, int *y)
 	Window dummy;
 
 	return XQueryPointer(dpy, root, &dummy, &dummy, x, y, &di, &di, &dui);
+}
+
+int
+pointerinclient(Client *c)
+{
+	int x, y;
+
+	return ISVISIBLE(c) && getrootptr(&x, &y)
+		&& x >= c->x && x < c->x + WIDTH(c)
+		&& y >= c->y && y < c->y + HEIGHT(c);
+}
+
+Client *
+clientunderpointer(void)
+{
+	Client *c;
+	Window dummy, child = None;
+	int di;
+	unsigned int dui;
+
+	if (!XQueryPointer(dpy, root, &dummy, &child, &di, &di, &di, &di, &dui) || !child)
+		return NULL;
+	if (!(c = wintotitleclient(child)))
+		c = wintoclient(child);
+	return c && ISVISIBLE(c) && !c->neverfocus && !c->alwaysontop ? c : NULL;
 }
 
 long
@@ -5652,8 +5679,9 @@ void
 unmanage(Client *c, int destroyed)
 {
 	Monitor *m = c->mon;
-	Client *top = NULL;
+	Client *next;
 	XWindowChanges wc;
+	int followpointer;
 
 	/* Withdraw a "not responding" notification for a window that is gone. */
 	if (c->hung) {
@@ -5677,6 +5705,10 @@ unmanage(Client *c, int destroyed)
 		return;
 	}
 
+	/* Focus follows the pointer: closing the focused window under it selects
+	 * whichever window takes that place. Otherwise use the focus history. */
+	followpointer = c == selmon->sel && pointerinclient(c);
+
 	if (c->titlewin) XDestroyWindow(dpy, c->titlewin);
 	c->titlewin = None;
 	c->titlemapped = 0;
@@ -5699,23 +5731,12 @@ unmanage(Client *c, int destroyed)
 	}
 
 	free(c);
-	if (!s) {
-		/* Find the topmost visible window */
-		for (top = m->clients; top && (!ISVISIBLE(top) || top->isfloating); top = top->next);
-
-		if (top) {
-			/* Focus the top window and set it as the current focus */
-			focus(top);
-			restack(m);
-			/* Set the input focus to the top window */
-			XSetInputFocus(dpy, top->win, RevertToPointerRoot, CurrentTime);
-		} else {
-			/* If no top window is found, revert focus to the root window */
-			XSetInputFocus(dpy, root, RevertToPointerRoot, CurrentTime);
-		}
-
-		updateclientlist();
-		arrange(m);
+	focus(NULL);
+	updateclientlist();
+	arrange(m);
+	if (followpointer && (next = clientunderpointer()) && next != selmon->sel) {
+		focus(next);
+		restack(next->mon);
 	}
 }
 
