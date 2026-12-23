@@ -730,6 +730,7 @@ check-kickstart:
 	done
 	tests/test-iso-questions.sh
 	tests/test-kickstart-variants.sh
+	/usr/bin/python3 tests/test-installer-software-status.py
 	$(MAKE) check-fedora-iso-builder
 
 check-fedora-iso-builder:

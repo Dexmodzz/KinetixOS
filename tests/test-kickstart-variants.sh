@@ -120,6 +120,16 @@ assert config['Storage']['default_scheme'] == 'PLAIN'
 assert config['Storage']['default_partitioning'].strip() == '/ (min 2 GiB)'
 PYCONFIG
 
+# Installation source and software selection stay fixed by the Kickstart.
+python3 - "$repo/branding/anaconda/etc/anaconda/conf.d/91-dwm-software.conf" <<'PYCONFIG'
+import configparser
+import sys
+config = configparser.ConfigParser()
+assert config.read(sys.argv[1])
+assert set(config['User Interface']['hidden_spokes'].split()) == {
+    'SourceSpoke', 'SoftwareSelectionSpoke'}
+PYCONFIG
+
 # Public profiles require interactive storage review. Only the private
 # factory may configure partitioning and authorize disposable-disk erasure.
 for ks in "$standard_ks" "$nvidia_ks" "$repo/dwm-fedora-image.ks"; do

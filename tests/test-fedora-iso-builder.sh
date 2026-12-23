@@ -47,6 +47,9 @@ cp "$staging/usr/share/anaconda/pixmaps/sidebar-logo.png" "$DWM_TEST_PACKED_LOGO
 [[ -s $staging/usr/share/anaconda/ui/spokes/installation_progress.glade ]]
 cmp "$staging/etc/anaconda/conf.d/90-dwm-storage.conf" \
 	"$DWM_TEST_BRANDING/etc/anaconda/conf.d/90-dwm-storage.conf"
+cmp "$staging/etc/anaconda/conf.d/91-dwm-software.conf" \
+	"$DWM_TEST_BRANDING/etc/anaconda/conf.d/91-dwm-software.conf"
+[[ -s $staging/usr/share/anaconda/addons/org_kinetixos_installer/gui/spokes/software_status.py ]]
 printf 'mock product image\n' >"$4"
 SH
 chmod +x "$work/bin/gensquashfs"

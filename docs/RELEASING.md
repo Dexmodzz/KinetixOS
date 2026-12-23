@@ -124,7 +124,12 @@ mapfile -t image_packages < <(dwm_packages fedora image-build)
 sudo dnf install "${image_packages[@]}"
 ```
 
-The builder embeds the dark Anaconda branding as `/images/product.img`.
+The builder embeds the dark Anaconda branding as `/images/product.img`. It also
+carries `91-dwm-software.conf`, which hides the installation source and software
+selection screens, and the `org_kinetixos_installer` add-on, which keeps the
+installation blocked until the repositories and packages are ready. The add-on
+subclasses an Anaconda screen: check it in a VM whenever the base ISO changes.
+Text mode (`inst.text`) is not covered and still lists software selection.
 Pass `--version 0.7.1` (or `--version v0.7.1`) to either build command below
 to render that sidebar badge in a temporary staging tree. Omitting the option
 uses the checked-in v0.7.0 badge. Versioned builds do not modify the checkout.
@@ -173,8 +178,8 @@ it cannot replace the required boot and first-session VM qualification.
 
 GitHub release ISO assets include the release version in the filename, so saved
 images from different releases remain distinguishable. For example, the helper
-uploads `kinetixos-1.0.0.iso` for a standard image, or
-`kinetixos-1.0.0-nvidia.iso` with `--iso-variant nvidia`, even when the supplied
+uploads `kinetixos-1.1.0.iso` for a standard image, or
+`kinetixos-1.1.0-nvidia.iso` with `--iso-variant nvidia`, even when the supplied
 local image has a legacy unversioned name. Download these assets from the
 corresponding GitHub release when retaining a particular release locally.
 Existing historical release assets are not renamed by this change.
