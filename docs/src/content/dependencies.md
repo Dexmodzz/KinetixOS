@@ -117,13 +117,14 @@ selected advanced operations to the relevant tools.
 | Helper runtime | `python3` | Core. Managed desktop helpers and supporting scripts. |
 | Structured data and events | `jq`, `inotify-tools`, `dbus-tools` | Desktop. JSON processing, filesystem watches, and service communication. |
 | Update isolation | `bubblewrap`, `libseccomp` | Desktop. Sandboxing and syscall restrictions for the desktop update workflow. |
+| Intel Wi-Fi firmware | `iwlwifi-mvm-firmware`, `iwlwifi-mld-firmware`, `iwlwifi-dvm-firmware`, `iwlegacy-firmware` | Full package group. Intel adapters expose no Wi-Fi device without it, and `linux-firmware` does not install it. |
 | Download and source tools | `curl`, `git`, `unzip` | Core. Downloads, source updates, and archive extraction. |
 | Process and session tools | `procps-ng`, `psmisc`, `util-linux` | Core. Process inspection/control and session utilities. |
 | File synchronization | `rsync` | Full optional group; also used by image-building tooling. |
 
 The source-update reconciliation group is deliberately smaller than a complete
 installation profile: `xsettingsd`, `xkbset`, `bubblewrap`, `libseccomp`,
-`NetworkManager-wifi`, `gnome-keyring`, and `gnome-keyring-pam`.
+`NetworkManager-wifi`, the Intel Wi-Fi firmware, `gnome-keyring`, and `gnome-keyring-pam`.
 Rerun the installer with `recommended` or `full` to add that profile's complete
 system-management prerequisites to an older installation.
 

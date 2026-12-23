@@ -6,6 +6,13 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Include the Intel Wi-Fi firmware packages in both images and repair them on
+  source updates. Intel adapters such as the AX210 had no Wi-Fi after install.
+  The matching Intel Bluetooth firmware is installed with them, and image capture
+  now fails if either is missing.
+
 ## [1.0.0] - 2026-12-23
 
 ### Added

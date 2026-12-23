@@ -165,6 +165,10 @@ NetworkManager
 NetworkManager-wifi
 wpa_supplicant
 wireless-regdb
+iwlwifi-mvm-firmware
+iwlwifi-mld-firmware
+iwlwifi-dvm-firmware
+iwlegacy-firmware
 nm-connection-editor
 rsync
 Thunar

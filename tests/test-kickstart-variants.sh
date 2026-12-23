@@ -33,6 +33,10 @@ required_packages=(
 	NetworkManager-wifi
 	wpa_supplicant
 	wireless-regdb
+	iwlwifi-mvm-firmware
+	iwlwifi-mld-firmware
+	iwlwifi-dvm-firmware
+	iwlegacy-firmware
 	fastfetch
 	python3-libdnf5
 	flatpak

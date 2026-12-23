@@ -111,11 +111,13 @@ in `tool-sha256.txt`; bundled tool licenses and Herdr source are available under
 
 ## Desktop dependency gate
 
-Both variants explicitly include `NetworkManager-wifi`, `wpa_supplicant` and
-`wireless-regdb`. Capture verifies the plugin and shared libraries,
-supplicant and regulatory database, and records `wifi-packages.txt`. Repeat
-the RPM and plugin checks on the installed VM; physical radio association must
-be recorded separately.
+Both variants explicitly include `NetworkManager-wifi`, `wpa_supplicant`,
+`wireless-regdb` and the Intel Wi-Fi firmware (`iwlwifi-mvm-firmware`,
+`iwlwifi-mld-firmware`, `iwlwifi-dvm-firmware`, `iwlegacy-firmware`), which
+`linux-firmware` does not pull in. Capture verifies the plugin and shared
+libraries, supplicant, Intel Wi-Fi and Bluetooth firmware and regulatory
+database, and records `wifi-packages.txt`. Repeat the RPM and plugin checks on
+the installed VM; physical radio association must be recorded separately.
 
 Image capture fails if the shared full Fedora package contract is incomplete.
 It also checks the executables used by the shipped desktop. Screenshot support

@@ -51,6 +51,19 @@ rpm -q "${packages[@]}" >/dev/null
 mapfile -t wifi_packages < <(dwm_packages fedora wifi)
 rpm -q "${wifi_packages[@]}" | tee /usr/share/kinetixos-image/wifi-packages.txt
 [[ -s /usr/lib/firmware/regulatory.db ]]
+# The Intel driver loads without firmware but then exposes no Wi-Fi device.
+# AX210 stands in for the iwlwifi family.
+intel_firmware=$(find -L /usr/lib/firmware -maxdepth 1 -name 'iwlwifi-ty-a0-gf-a0-*.ucode*' -size +0 -print -quit)
+if [[ -z $intel_firmware ]]; then
+	printf 'Intel Wi-Fi firmware is missing from the image\n' >&2
+	exit 1
+fi
+# The Wi-Fi firmware RPMs require the matching Bluetooth firmware on Fedora 45.
+intel_bt_firmware=$(find -L /usr/lib/firmware/intel -maxdepth 1 -name 'ibt-0041-0041.sfi*' -size +0 -print -quit)
+if [[ -z $intel_bt_firmware ]]; then
+	printf 'Intel Bluetooth firmware is missing from the image\n' >&2
+	exit 1
+fi
 command -v wpa_supplicant >/dev/null
 wifi_plugin=$(find /usr/lib /usr/lib64 -path '*/NetworkManager/*/libnm-device-plugin-wifi.so' -print -quit 2>/dev/null || true)
 [[ -n $wifi_plugin && -s $wifi_plugin ]]

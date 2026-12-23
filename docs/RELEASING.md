@@ -198,10 +198,11 @@ these mutable URLs; users must restart partial downloads after a build changes.
 ## Wi-Fi release gate
 
 Keep the factory `wifi-packages.txt` inventory with the qualification evidence
-and verify `rpm -q NetworkManager-wifi wpa_supplicant wireless-regdb` in each
-installed VM. Check the NetworkManager Wi-Fi plugin, its shared libraries and
-`/usr/lib/firmware/regulatory.db`. A virtual Ethernet DHCP test does not prove
-radio association. Fedora 44 compatibility uses the retained test runner
+and verify every package listed by `scripts/dwm-packages.sh fedora wifi` with
+`rpm -q` in each installed VM. Check the NetworkManager Wi-Fi
+plugin, its shared libraries, `/usr/lib/firmware/regulatory.db` and the Intel
+Bluetooth firmware (`/usr/lib/firmware/intel/ibt-*`). A virtual Ethernet
+DHCP test does not prove radio association. Fedora 44 compatibility uses the retained test runner
 (`DWM_TEST_FEDORA_RELEASE=44 scripts/run-tests-podman`); separate new Fedora 44
 release ISOs are not required.
 

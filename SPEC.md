@@ -1060,10 +1060,11 @@ In a real or nested X11 session:
 - Compressed-image installation completes without Internet access or package
   selection. Required desktop packages, screenshot/clipboard tools, fonts,
   themes and Gear Lever runtimes are present in the captured filesystem.
-- Both variants explicitly require NetworkManager-wifi, wpa_supplicant and
-  wireless-regdb. Capture verifies their RPMs, usable Wi-Fi plugin and regulatory
-  database and records package versions. Installed-VM qualification repeats
-  these checks; physical radio association remains a separate hardware claim.
+- Both variants explicitly require NetworkManager-wifi, wpa_supplicant,
+  wireless-regdb and the Intel Wi-Fi firmware packages. Capture verifies their
+  RPMs, usable Wi-Fi plugin, Intel Wi-Fi and Bluetooth firmware and regulatory
+  database and records package versions. Installed-VM qualification
+  repeats these checks; physical radio association remains a separate hardware claim.
 - Capture removes factory accounts, temporary authorization, machine identity
   and storage state, and retains the boot files needed by both firmware paths.
 - At least the standard image completes Anaconda installation in a VM, reboots,

@@ -88,7 +88,8 @@ for package in lxqt-admin dnfdragora; do
 	dwm_packages fedora system-management-optional | grep -Fx "$package" >/dev/null
 	dwm_packages fedora optional | grep -Fx "$package" >/dev/null
 done
-for package in xsettingsd xkbset bubblewrap libseccomp NetworkManager-wifi wpa_supplicant wireless-regdb; do
+for package in xsettingsd xkbset bubblewrap libseccomp NetworkManager-wifi wpa_supplicant wireless-regdb \
+	iwlwifi-mvm-firmware iwlwifi-mld-firmware iwlwifi-dvm-firmware iwlegacy-firmware; do
 	dwm_packages fedora source-update | grep -Fx "$package" >/dev/null
 done
 for profile in runtime-required required full source-update; do
