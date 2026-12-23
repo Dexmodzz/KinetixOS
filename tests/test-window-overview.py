@@ -48,6 +48,9 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as directory:
         config.mkdir(parents=True)
         for name in ("hotkeys.toml", "themes.toml", "window-rules.toml"):
             shutil.copy(repo / "config" / name, config / name)
+        # Swallowing is opt-in; enable it here to cover the metadata it hands over.
+        rules = config / "window-rules.toml"
+        rules.write_text(rules.read_text().replace("isterminal=0", "isterminal=1"))
         helpers = work / "data/kinetixos/scripts"
         helpers.mkdir(parents=True)
         (helpers / "dwm-window-overview").symlink_to(repo / "scripts/dwm-window-overview")

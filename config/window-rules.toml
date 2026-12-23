@@ -26,13 +26,15 @@
 rules = [
   # Game overlays: match the rewards surface, not the main application.
   { class="wfhelper", title="WFHelper Relic Rewards", alwaysontop=1 },
-  # ── terminals (isterminal=1 enables window swallowing) ───────────────────
-  { class="Dwmterm",        isterminal=1 },
-  { class="St",             isterminal=1 },
-  { class="kitty",          isterminal=1 },
-  { class="Alacritty",      isterminal=1 },
-  { class="warp-terminal",  isterminal=1 },
-  { class="Terminator",     isterminal=1 },
+  # ── terminals ─────────────────────────────────────────────────────────────
+  # Applications opened from a terminal tile beside it. Set isterminal=1 to let
+  # them replace the terminal until they close (window swallowing).
+  { class="Dwmterm",        isterminal=0 },
+  { class="St",             isterminal=0 },
+  { class="kitty",          isterminal=0 },
+  { class="Alacritty",      isterminal=0 },
+  { class="warp-terminal",  isterminal=0 },
+  { class="Terminator",     isterminal=0 },
   { class="RAIL",           float=1 },
 
   # ── no-swallow ────────────────────────────────────────────────────────────
