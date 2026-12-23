@@ -6,6 +6,8 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-23
+
 ### Added
 
 - Window overview (`Super+Tab`): searchable cards for the windows on every tag,
