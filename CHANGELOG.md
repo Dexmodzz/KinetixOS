@@ -6,6 +6,8 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-23
+
 ### Fixed
 
 - NVIDIA hybrid laptops no longer race the graphics driver at login. LightDM now
