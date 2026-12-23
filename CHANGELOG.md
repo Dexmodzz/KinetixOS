@@ -6,6 +6,25 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
+### Changed
+
+- Applications opened from a terminal, such as a browser from a link, now open
+  beside it instead of replacing it. Existing window rules are preserved; set
+  `isterminal=0` on their terminal rules to get the same behavior.
+- The graphical installer no longer offers the installation source and software
+  selection screens. A read-only KinetixOS entry shows the repository and
+  package state, retries unreachable repositories and keeps the installation
+  from starting until they are ready.
+
+### Fixed
+
+- Include the Intel Wi-Fi firmware packages in both images and repair them on
+  source updates. Intel adapters such as the AX210 had no Wi-Fi after install.
+  The matching Intel Bluetooth firmware is installed with them, and image capture
+  now fails if either is missing.
+
 ## [1.0.0] - 2026-12-23
 
 ### Added

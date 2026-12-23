@@ -136,7 +136,7 @@ probe_source_update() {
 	' sh "$source_update_probe" "$test_repo" "$work"
 }
 probe_source_update
-for package in NetworkManager-wifi gnome-keyring gnome-keyring-pam; do
+for package in NetworkManager-wifi iwlwifi-mvm-firmware gnome-keyring gnome-keyring-pam; do
 	if DWM_TEST_MISSING_PACKAGE="$package" probe_source_update; then
 		printf 'Source-update readiness missed absent package: %s\n' "$package" >&2
 		exit 1

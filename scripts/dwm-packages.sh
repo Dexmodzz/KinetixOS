@@ -95,7 +95,10 @@ dwm_packages() {
 		;;
 	fedora:wifi)
 		# Explicit image/update contract; do not depend on weak RPM dependencies.
-		printf '%s\n' NetworkManager NetworkManager-wifi wpa_supplicant wireless-regdb
+		# linux-firmware does not pull in the Intel iwl* firmware subpackages.
+		printf '%s\n' NetworkManager NetworkManager-wifi wpa_supplicant wireless-regdb \
+			iwlwifi-mvm-firmware iwlwifi-mld-firmware \
+			iwlwifi-dvm-firmware iwlegacy-firmware
 		;;
 	fedora:desktop-optional)
 		printf '%s\n' \

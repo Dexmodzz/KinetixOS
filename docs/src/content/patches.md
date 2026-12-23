@@ -47,11 +47,11 @@ Reorder windows within the stack without using the mouse.
 | `Super` + `Shift` + `K` | Move window up |
 
 ### Window Swallowing
-When a GUI application is launched from a terminal, it replaces the terminal in the layout. Closing the app brings the terminal back.
+Off by default: a GUI application launched from a terminal opens beside it. When enabled, the application replaces the terminal in the layout and closing it brings the terminal back.
 
-Controlled via window rules in `config.h`:
-```c
-{ "Alacritty", NULL, NULL, 0, 0, 1, 0, -1 },  /* isterminal = 1 */
+Enable it per terminal in `~/.config/kinetixos/window-rules.toml`, then open a new terminal:
+```toml
+{ class="Alacritty", isterminal=1 },
 ```
 
 ### Focus Modes and Fullscreen

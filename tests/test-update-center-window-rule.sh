@@ -23,6 +23,7 @@ matches = [rule for rule in rules if all(rule.get(key) == value for key, value i
 assert len(matches) == 1, "missing exact Update Center floating/no-swallow rule"
 assert not any(rule.get("class") in {"Dwmterm", "St", "kitty", "Alacritty", "Terminator"}
                    and rule.get("isfloating") == 1 for rule in rules), "broad terminal floating rule"
+assert not any(rule.get("isterminal") for rule in rules), "window swallowing is on by default"
 
 rule = matches[0]
 def applies(title, instance, class_name):

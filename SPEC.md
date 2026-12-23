@@ -67,6 +67,10 @@ for BIOS or UEFI. Drive selection and confirmation of destructive storage
 changes remain explicit in Anaconda; the public Kickstarts must not preselect
 or erase disks. Custom partitioning remains available.
 
+The graphical installer must not offer the installation source or software
+selection screens: the Kickstart fixes both. It must still refuse to start
+until the repositories are reachable and the package set resolves.
+
 Fedora 45 is the primary image target. Fedora 44 remains supported for
 existing-system installs, source updates and desktop runtime compatibility.
 Legacy Fedora 44 compressed payloads may be repacked only with a matching
@@ -92,7 +96,7 @@ The installed session must provide:
   state is session-local; desktop font/text scale retains its preview workflow.
 - EWMH desktop and active-window integration for external bars and tools.
 - Xinerama multi-monitor support.
-- Window swallowing.
+- Optional window swallowing, off in the default window rules.
 - Per-client size factors and stack reordering.
 - Real and fake fullscreen behavior. A managed window matching a
   `fullscreen=1` TOML rule opens in true fullscreen on its assigned monitor,
@@ -1060,10 +1064,11 @@ In a real or nested X11 session:
 - Compressed-image installation completes without Internet access or package
   selection. Required desktop packages, screenshot/clipboard tools, fonts,
   themes and Gear Lever runtimes are present in the captured filesystem.
-- Both variants explicitly require NetworkManager-wifi, wpa_supplicant and
-  wireless-regdb. Capture verifies their RPMs, usable Wi-Fi plugin and regulatory
-  database and records package versions. Installed-VM qualification repeats
-  these checks; physical radio association remains a separate hardware claim.
+- Both variants explicitly require NetworkManager-wifi, wpa_supplicant,
+  wireless-regdb and the Intel Wi-Fi firmware packages. Capture verifies their
+  RPMs, usable Wi-Fi plugin, Intel Wi-Fi and Bluetooth firmware and regulatory
+  database and records package versions. Installed-VM qualification
+  repeats these checks; physical radio association remains a separate hardware claim.
 - Capture removes factory accounts, temporary authorization, machine identity
   and storage state, and retains the boot files needed by both firmware paths.
 - At least the standard image completes Anaconda installation in a VM, reboots,

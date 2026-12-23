@@ -289,16 +289,21 @@ patch_grub "$work_dir/esp-grub.cfg" "$work_dir/esp-grub.cfg.patched"
 mcopy -o -i "$efi_image" "$work_dir/esp-grub.cfg.patched" ::/EFI/BOOT/grub.cfg
 
 branding_dir="$repo_dir/branding/anaconda"
-if [[ ! -f $branding_dir/etc/anaconda/conf.d/90-dwm-storage.conf ]]; then
-	err "missing required Anaconda storage defaults in branding/anaconda"
-	exit 1
-fi
+for required in etc/anaconda/conf.d/90-dwm-storage.conf \
+	etc/anaconda/conf.d/91-dwm-software.conf \
+	usr/share/anaconda/addons/org_kinetixos_installer/gui/spokes/software_status.py; do
+	if [[ ! -f $branding_dir/$required ]]; then
+		err "missing required Anaconda file in branding/anaconda: $required"
+		exit 1
+	fi
+done
 product_img="$work_dir/product.img"
 extra_xorriso_args=()
 
 if [[ -d $branding_dir ]]; then
 	staged_branding_dir="$work_dir/anaconda-branding"
 	cp -a "$branding_dir" "$staged_branding_dir"
+	find "$staged_branding_dir" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 	if ! command -v gensquashfs >/dev/null 2>&1; then
 		err "missing required command: gensquashfs (install squashfs-tools-ng)"
