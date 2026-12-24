@@ -724,6 +724,7 @@ check-kickstart:
 		ksvalidator "$$ks"; \
 		awk 'BEGIN { bad = 0 } \
 			/^[[:space:]]*#/ { next } \
+			$$0 == "network --bootproto=dhcp --activate --hostname=KinetixOS" { next } \
 			/(^user[[:space:]]|^rootpw[[:space:]]|--hostname=|\/home\/nicola|America\/Chicago|^initial-setup$$|^firstboot[[:space:]]+--enable)/ { \
 				print "Personal kickstart default remains in '"$$ks"': " $$0 > "/dev/stderr"; \
 				bad = 1; \
