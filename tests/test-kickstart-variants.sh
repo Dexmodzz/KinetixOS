@@ -16,6 +16,15 @@ builder="$repo/scripts/build-dwm-fedora-installer-iso.sh"
 # shellcheck source=scripts/dwm-packages.sh
 source "$repo/scripts/dwm-packages.sh"
 
+# Every image names new systems KinetixOS exactly once.
+for ks in "$standard_ks" "$nvidia_ks" "$repo/dwm-fedora-image.ks"; do
+	hostnames=$(grep -oE '^network .*--hostname=[^[:space:]]+' "$ks" | sed 's/.*--hostname=//')
+	if [[ $hostnames != KinetixOS ]]; then
+		printf '%s does not set the default host name once: %s\n' "${ks##*/}" "$hostnames" >&2
+		exit 1
+	fi
+done
+
 required_repos=(
 	'repo --name="updates"'
 	'repo --name="fedora-cisco-openh264"'

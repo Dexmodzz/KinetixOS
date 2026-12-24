@@ -8,6 +8,9 @@ versions from `config.mk`.
 
 ### Changed
 
+- New installations from the ISOs are named `KinetixOS` instead of `fedora`. The
+  name can be changed in the installer's network screen. Existing systems keep
+  their name.
 - The release helper refuses release notes with a "Not tested" section or similar
   wording. `--check-notes FILE` runs the same check alone.
 

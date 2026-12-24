@@ -5,6 +5,8 @@
 # layout defaults through product.img. Leave partitioning commands out so
 # installation still requires the user to review and confirm selected disks.
 
+# Default host name; it can be changed in the Anaconda network screen.
+network --hostname=KinetixOS
 firstboot --disable
 selinux --disabled
 liveimg --url="file:///run/install/repo/images/dwm-rootfs.tar" --checksum="@IMAGE_SHA256@"

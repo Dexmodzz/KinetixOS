@@ -94,8 +94,9 @@ Your ISO must report `OK`; do not continue with a mismatch.
 3. Answer the [installer questions](#installer-iso-questions) on the text
    screen.
 4. In the graphical installer, select your language and keyboard, time zone,
-   installation disk and partition layout. Create your user account and select
-   administrator access. The installation source and package set are fixed and
+   installation disk and partition layout. The computer is named `KinetixOS`;
+   change it under **Network & Host Name** if you have more than one on the same
+   network. Create your user account and select administrator access. The installation source and package set are fixed and
    have no screens of their own; the greyed-out **KinetixOS** entry only shows
    whether they are ready. If it reports unreachable repositories, check
    **Network & Host Name**: the installer retries by itself.

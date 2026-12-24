@@ -3,9 +3,10 @@
 # Build an installer ISO with scripts/build-dwm-fedora-installer-iso.sh so the
 # local checkout is available at /run/install/repo/kinetixos during install.
 # Drive selection, erasure confirmation, locale, keyboard layout, timezone,
-# hostname, root password, and user creation remain in the Anaconda UI.
+# root password, and user creation remain in the Anaconda UI. The host name
+# defaults to KinetixOS and can be changed there too.
 
-network --bootproto=dhcp --activate
+network --bootproto=dhcp --activate --hostname=KinetixOS
 
 # Use regular partitions with /home inside the root filesystem. Anaconda
 # supplies firmware-specific boot partitions. The ISO builder sets uncapped
