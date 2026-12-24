@@ -3,6 +3,7 @@
 LIGHTDM_DIR = $(DESTDIR)/etc/lightdm
 LIGHTDM_CONF = $(LIGHTDM_DIR)/lightdm.conf
 PIXMAPS_DIR = $(DESTDIR)/usr/share/pixmaps
+THEME_DIR = $(DESTDIR)/usr/share/themes/KinetixOS-Login
 LIGHTDM_SEAT_SECTION ?= Seat:*
 LIGHTDM_GREETER_SESSION ?= slick-greeter
 LIGHTDM_USER_SESSION ?= dwm
@@ -34,5 +35,6 @@ install:
 	install -Dm644 "$$tmp"                           $(LIGHTDM_CONF)
 	install -Dm755 kinetixos-display-setup           $(DESTDIR)$(LIGHTDM_DISPLAY_SETUP)
 	install -Dm644 slick-greeter.conf                $(LIGHTDM_DIR)/slick-greeter.conf
+	install -Dm644 theme/gtk.css                     $(THEME_DIR)/gtk-3.0/gtk.css
 	install -Dm644 wallpaper.jpg                     $(PIXMAPS_DIR)/kinetixos.jpg
 	install -Dm644 ../branding/kinetixos-logo.png   $(PIXMAPS_DIR)/kinetixos-logo.png

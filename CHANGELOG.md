@@ -8,6 +8,9 @@ versions from `config.mk`.
 
 ### Changed
 
+- The login screen has a new wallpaper without the dot pattern, and a small
+  KinetixOS logo at the top left on any screen size. The old logo was cut off at
+  the bottom left. Existing systems get it by running `install.sh` again.
 - New installations from the ISOs are named `KinetixOS` instead of `fedora`. The
   name can be changed in the installer's network screen. Existing systems keep
   their name.
