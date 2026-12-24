@@ -882,9 +882,9 @@ image policy requires updated requirements, migration guidance, and real image
 validation.
 
 Kickstart syntax and static ISO construction checks are necessary but not
-sufficient. A released image must record its Fedora source image and checksum,
-architecture, firmware mode, variant, package-resolution result, completed
-Anaconda install, first boot, and hardware limitations.
+sufficient. The validation record of a released image must state its Fedora source
+image and checksum, architecture, firmware mode, variant, package-resolution
+result, completed Anaconda install, first boot, and hardware limitations.
 
 ### Optional clipboard-history privacy contract
 
@@ -1126,4 +1126,6 @@ A roadmap feature is complete when:
   required.
 - User-facing installation and troubleshooting documentation is updated.
 - No existing user configuration is overwritten.
-- Known limitations and untested platforms are stated precisely.
+- Known limitations and untested platforms are stated precisely in the pull
+  request or validation record. Public release notes list only what was tested
+  and confirmed.
