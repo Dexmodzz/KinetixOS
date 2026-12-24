@@ -6,6 +6,8 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Fixed
 
 - Update Center refreshes by itself when it opens and when a desktop update
