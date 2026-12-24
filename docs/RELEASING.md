@@ -16,8 +16,11 @@ use `make native` for published binaries.
    documentation changed.
 8. Run `scripts/run-tests make release-check` and confirm the artifact is named
    `release/kinetixos-VERSION.tar.gz`.
-9. Record the tested Fedora release, architectures, X11 environments, known
-   limitations, and SHA-256 checksum in the release notes.
+9. Record the tested Fedora release, architectures, X11 environments, and
+   SHA-256 checksum in the release notes. List only what was tested and
+   confirmed: no "Not tested" section or variant, and no failed or skipped
+   tests. Omit empty sections. Keep gaps in the pull request and the validation
+   record, and check the file with `scripts/kinetixos-release --check-notes FILE`.
 10. Tag the release only after all applicable `SPEC.md` acceptance criteria
     and required GitHub checks pass.
 
@@ -32,6 +35,14 @@ To create the GitHub release and bump to the next minor development version:
 
 ```sh
 scripts/kinetixos-release --version v0.6.1 --iso ~/Downloads/kinetixos.iso --notes RELEASE_NOTES.md
+```
+
+The helper refuses to publish when the `--notes` file has a "Not tested" heading
+or a similar one, or says that something is untested. Run the same check alone,
+for example before `gh release edit`:
+
+```sh
+scripts/kinetixos-release --check-notes RELEASE_NOTES.md
 ```
 
 After publishing `v0.6.1`, the script updates `config.mk` to `VERSION = 0.7.0`
@@ -66,8 +77,9 @@ qualify installation or first boot.
 The Phase 7 development candidates passed standard BIOS/UEFI and NVIDIA-variant
 UEFI installation with virtual graphics. QEMU S3 resume failed and remains
 unqualified. Physical NVIDIA acceleration, multi-monitor/hotplug, radios, audio
-and laptop power/suspend were not tested. Carry these limitations into release
-notes; NVIDIA services failing without a physical GPU are not driver validation.
+and laptop power/suspend were not tested. Keep these limitations in the
+validation record, not in the public release notes; NVIDIA services failing
+without a physical GPU are not driver validation.
 Use the tested [source backup/update/recovery procedure](src/content/install.md#source-updates-and-recovery)
 for existing-system migration. Rebuild and identify authorized tagged artifacts
 separately from the development images in the evidence record.
@@ -171,8 +183,8 @@ Install the standard image in a KVM virtual machine before release. Complete
 Anaconda, reboot from the installed virtual disk, and verify LightDM, dwm, and
 the managed Quickshell shell. Record the source ISO checksum, firmware mode,
 architecture, package-resolution result, first-boot result, and untested
-hardware. A container can validate package availability and ISO contents, but
-it cannot replace the required boot and first-session VM qualification.
+hardware in the validation record. A container can validate package availability
+and ISO contents, but it cannot replace the required boot and first-session VM qualification.
 
 ## Versioned release downloads
 

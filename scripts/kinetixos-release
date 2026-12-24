@@ -14,6 +14,7 @@ Options:
   --iso PATH              Upload an installer ISO alongside the source archive.
   --iso-variant VARIANT   Name the ISO as standard (default) or nvidia.
   --notes FILE            Use FILE as release notes.
+  --check-notes FILE      Check FILE as release notes and exit.
   --dry-run               Print the planned commands and version bump only.
   --skip-checks           Skip make release-check.
   --no-bump               Do not bump config.mk after release creation.
@@ -41,6 +42,31 @@ remote_tag_exists() {
 
 remote_release_exists() {
 	gh release view "$tag" >/dev/null 2>&1
+}
+
+# Public notes list only tested items; gaps belong in the validation record.
+check_notes() {
+	local file=$1 matches status=0
+	local heading='^[[:space:]]*(#+[[:space:]]*|\*\*|__)([^[:alnum:]]*)(not[ -]+(yet[ -]+)?(tested|verified|validated)|untested|unverified|unvalidated)([^[:alnum:]]|$)'
+	local wording='(^|[^[:alnum:]])(not[ -]+(yet[ -]+|been[ -]+)?tested|untested)([^[:alnum:]]|$)'
+
+	if [[ ! -f $file ]]; then
+		err "release notes file not found: $file"
+		return 1
+	fi
+	matches=$(grep -niE -e "$heading" -e "$wording" -- "$file") || status=$?
+	case $status in
+	0)
+		err "release notes must not list untested items: $file"
+		printf '%s\n' "$matches" >&2
+		return 1
+		;;
+	1) return 0 ;;
+	*)
+		err "could not check release notes: $file"
+		return 1
+		;;
+	esac
 }
 
 expand_user_path() {
@@ -143,6 +169,14 @@ while (($# > 0)); do
 		notes_file=${1#*=}
 		shift
 		;;
+	--check-notes)
+		if (($# < 2)); then
+			err "--check-notes requires a value."
+			exit 1
+		fi
+		check_notes "$2" || exit 1
+		exit 0
+		;;
 	--dry-run)
 		dry_run=true
 		shift
@@ -232,9 +266,8 @@ if [[ -n $iso_path && ! -f $iso_path ]]; then
 	exit 1
 fi
 
-if [[ -n $notes_file && ! -f $notes_file ]]; then
-	err "release notes file not found: $notes_file"
-	exit 1
+if [[ -n $notes_file ]]; then
+	check_notes "$notes_file" || exit 1
 fi
 
 if ! command -v gh >/dev/null 2>&1; then

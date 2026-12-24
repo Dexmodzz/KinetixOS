@@ -122,6 +122,20 @@ package or installation path.
 - Open ready pull requests by default, not drafts. Never merge, release,
   deploy, or send external announcements without explicit user authorization.
 
+## Public Release Notes
+
+- Never publish a "Not tested" section, or a variant such as "Untested",
+  "Unverified" or "Not verified", in a GitHub release.
+- List only items that were actually tested and confirmed. Never describe
+  something as tested when it was not.
+- Do not mention failed or skipped tests in the public notes. Omit a section
+  that would be empty.
+- Keep that information in the pull request and the validation record, and tell
+  the maintainer about it before publishing.
+- Run `scripts/kinetixos-release --check-notes FILE` before any direct
+  `gh release create` or `gh release edit`. The release helper runs the same
+  check on `--notes` and refuses to publish when it fails.
+
 ## Fedora Image Rules
 
 - Base released images on the Fedora Server Network Install ISO documented in
@@ -133,7 +147,8 @@ package or installation path.
   a real or virtual install before claiming the image boots or reaches a usable
   desktop.
 - Record the Fedora release, source image checksum, architecture, firmware
-  mode, image variant, and untested hardware in release evidence.
+  mode, image variant, and untested hardware in the internal validation record,
+  never in the public release notes.
 - The dedicated Fedora images currently set SELinux disabled by explicit
   product policy. Existing-system installs must not change host SELinux state.
   Any change to this policy requires a specification and migration update.

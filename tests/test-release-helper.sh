@@ -44,6 +44,47 @@ if PATH="$work/bin:$PATH" "$helper" \
 fi
 grep -Fq 'does not match committed config.mk VERSION' "$work/mismatch.err"
 
+# Public notes must not list untested items, whatever the heading looks like.
+cat >"$work/good-notes.md" <<'EOF'
+## Tested
+
+- Tested on Fedora 45. Unverified downloads are now rejected.
+EOF
+"$helper" --check-notes "$work/good-notes.md"
+PATH="$work/bin:$PATH" "$helper" --dry-run --skip-checks --no-bump \
+	--iso "$work/kinetixos.iso" --notes "$work/good-notes.md" >"$work/notes.out"
+grep -Fq -- '--notes-file' "$work/notes.out"
+while IFS= read -r line; do
+	printf '## Tested\n\n- Fedora 45.\n\n%s\n' "$line" >"$work/bad-notes.md"
+	if "$helper" --check-notes "$work/bad-notes.md" 2>"$work/notes.err"; then
+		printf 'release notes check accepted: %s\n' "$line" >&2
+		exit 1
+	fi
+	grep -Fq 'must not list untested items' "$work/notes.err"
+done <<'EOF'
+## Not tested
+### NOT TESTED:
+## Untested hardware
+## Unverified
+## Not verified
+**Not tested**
+- Laptop suspend is untested.
+- Not tested on physical hardware.
+EOF
+if PATH="$work/bin:$PATH" "$helper" --dry-run --skip-checks --no-bump \
+	--iso "$work/kinetixos.iso" --notes "$work/bad-notes.md" >"$work/notes.out" 2>&1; then
+	printf '%s\n' 'release helper accepted notes that list untested items' >&2
+	exit 1
+fi
+if grep -Fq '+ ' "$work/notes.out"; then
+	printf '%s\n' 'release helper continued after rejecting the notes' >&2
+	exit 1
+fi
+if "$helper" --check-notes "$work/missing.md" 2>/dev/null; then
+	printf '%s\n' 'release notes check accepted a missing file' >&2
+	exit 1
+fi
+
 # Exercise real local staging and checksum generation with mocked remote tools.
 fixture=$work/repository
 mkdir -p "$fixture/scripts"

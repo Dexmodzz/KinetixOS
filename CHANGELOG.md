@@ -6,6 +6,11 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+### Changed
+
+- The release helper refuses release notes with a "Not tested" section or similar
+  wording. `--check-notes FILE` runs the same check alone.
+
 ## [1.4.0] - 2026-12-24
 
 ### Fixed
