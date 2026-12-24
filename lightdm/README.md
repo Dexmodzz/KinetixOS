@@ -13,6 +13,7 @@ renders the matching Fedora `lightdm.conf`.
 | `lightdm.conf` | `/etc/lightdm/lightdm.conf` |
 | `kinetixos-display-setup` | `/usr/libexec/kinetixos/lightdm-display-setup` |
 | `slick-greeter.conf` | `/etc/lightdm/slick-greeter.conf` |
+| `theme/gtk.css` | `/usr/share/themes/KinetixOS-Login/gtk-3.0/gtk.css` |
 | `wallpaper.jpg` | `/usr/share/pixmaps/kinetixos.jpg` |
 
 ## External monitor with the lid closed
@@ -43,6 +44,9 @@ Edit `slick-greeter.conf` before running `sudo make install`:
 - **background** — path to a wallpaper image
 - **font-name** — any font already installed on the system
 - **clock-format** — strftime-style format string
-- **theme-name** — GTK theme for the panel (e.g. `Adwaita-dark`)
+- **theme-name** — GTK theme for the panel. `KinetixOS-Login` is Adwaita dark plus
+  the small KinetixOS logo on the wallpaper; `Adwaita-dark` removes the logo
+- **logo** — keep empty: slick-greeter draws it at the bottom left, cut off
+- **draw-grid** — dot pattern over the wallpaper
 - **show-clock** / **show-hostname** — toggle status bar items
 - **activate-numlock** — enable only when `numlockx` is installed

@@ -1,0 +1,12 @@
+/* Login screen theme: Adwaita dark plus a small KinetixOS logo on the wallpaper,
+   at the top left of the area below the top bar. slick-greeter draws its own
+   logo option at the bottom left, where the image is cut off. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+/* The content area fills the active monitor below the bar. */
+window.lightdm > * > box > box {
+  background-image: url("file:///usr/share/pixmaps/kinetixos-logo.png");
+  background-size: auto 56px;
+  background-position: 24px 24px;
+  background-repeat: no-repeat;
+}

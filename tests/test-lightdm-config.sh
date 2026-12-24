@@ -31,6 +31,16 @@ cmp -s "$work/fedora.expected" "$fedora_stage/etc/lightdm/lightdm.conf"
 grep -Fqx 'xft-dpi=96' "$fedora_stage/etc/lightdm/slick-greeter.conf"
 grep -Fqx 'activate-numlock=false' "$fedora_stage/etc/lightdm/slick-greeter.conf"
 
+# The logo comes from the login theme; the greeter would cut its own one off.
+greeter_conf="$fedora_stage/etc/lightdm/slick-greeter.conf"
+login_theme=$(sed -n 's/^theme-name=//p' "$greeter_conf")
+cmp "$repo/lightdm/theme/gtk.css" "$fedora_stage/usr/share/themes/$login_theme/gtk-3.0/gtk.css"
+grep -Fqx 'logo=' "$greeter_conf"
+grep -Fqx 'draw-grid=false' "$greeter_conf"
+cmp "$repo/lightdm/wallpaper.jpg" "$fedora_stage$(sed -n 's/^background=//p' "$greeter_conf")"
+login_logo=$(sed -n 's|.*url("file://\(/[^"]*\)").*|\1|p' "$repo/lightdm/theme/gtk.css")
+test -s "$fedora_stage$login_logo"
+
 display_setup="$fedora_stage/usr/libexec/kinetixos/lightdm-display-setup"
 test -x "$display_setup"
 

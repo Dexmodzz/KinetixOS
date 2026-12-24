@@ -874,6 +874,7 @@ install_lightdm_config() {
 			"$lightdm_config" \
 			/etc/lightdm/slick-greeter.conf \
 			/usr/libexec/kinetixos/lightdm-display-setup \
+			/usr/share/themes/KinetixOS-Login/gtk-3.0/gtk.css \
 			/usr/share/pixmaps/kinetixos.jpg \
 			/usr/share/pixmaps/kinetixos-logo.png
 	fi
