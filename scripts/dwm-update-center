@@ -1053,7 +1053,9 @@ def scan_desktop():
                               detail="Trusted installed desktop updater unavailable")
     value = desktop_status(run_bounded([helper, "status"], timeout=10))
     if value["state"] not in DESKTOP_ACTIVE | {"interrupted"} and not value.get("statusInvalid"):
-        value = desktop_status(run_bounded([helper, "check"], timeout=75))
+        # Scans run only for live requests and are cached here. The updater's own
+        # five-minute cache would report a finished update or relogin as pending.
+        value = desktop_status(run_bounded([helper, "check", "--force"], timeout=75))
     state = value["state"]
     items = ()
     if value["installed"] != "unknown" and value["available"] != "unknown" and value["installed"] != value["available"]:

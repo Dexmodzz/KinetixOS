@@ -35,6 +35,10 @@ Center popup itself. Refresh preferences set the periodic repository check and
 whether the indicator stays visible when everything is current. Reconnecting a
 network triggers a fresh check; manual refresh still works offline.
 
+Opening the popup and finishing an update also trigger a fresh check, so there
+is no need to press **Refresh**. A popup reopened within 15 seconds reuses the
+last check.
+
 Fedora updates run the installed DNF5 directly, with its normal transaction
 plan and confirmation prompt. No automatic Yes is supplied, and nothing
 reboots the machine automatically. PackageKit provides read-only update

@@ -10,6 +10,7 @@ ShellRoot {
     property var retainedProviders: null
     property bool startupSaveDispatched: false
     property int transitionTick: 0
+    property string settledDetail: ""
     readonly property var initiallyFullModel: initiallyFullLoader.item
 
     function require(condition, message) {
@@ -222,6 +223,42 @@ ShellRoot {
                     test.step = 11;
                 } else if (test.step === 11 && !model.busy && model.providers[0].detail.indexOf("force-") === 0) {
                     test.require(model.activeOperation === null, "completed recovery terminal close must release Busy");
+                    test.step = 12;
+                } else if (test.step === 12 && !model.scanning && !model.pendingForceRefresh) {
+                    test.require(model.lastLiveScan > 0, "live scans must record their completion time");
+                    test.settledDetail = model.providers[0].detail;
+                    model.open();
+                    model.close();
+                    test.transitionTick = test.ticks;
+                    test.step = 22;
+                } else if (test.step === 22 && test.ticks >= test.transitionTick + 25) {
+                    test.require(!model.scanning && model.providers[0].detail === test.settledDetail,
+                        "reopening right after a scan must reuse it");
+                    model.lastLiveScan = 0;
+                    model.open();
+                    test.step = 13;
+                } else if (test.step === 13 && !model.scanning && model.lastLiveScan > 0) {
+                    test.require(model.visible && model.providers[0].detail !== test.settledDetail,
+                        "opening with an old scan must refresh automatically");
+                    desktopProgress.active = true;
+                    model.lastLiveScan = 0;
+                    model.open();
+                    test.transitionTick = test.ticks;
+                    test.step = 23;
+                } else if (test.step === 23 && test.ticks >= test.transitionTick + 25) {
+                    test.require(!model.scanning && model.lastLiveScan === 0, "an active desktop update must not be scanned");
+                    desktopProgress.active = false;
+                    test.step = 24;
+                } else if (test.step === 24 && !model.scanning && model.lastLiveScan > 0) {
+                    // Only the finished desktop update could have started this scan.
+                    test.step = 14;
+                } else if (test.step === 14 && !model.scanning) {
+                    test.require(!model.retryBusyProviders() && !model.busyRetryPending, "healthy providers must not retry");
+                    test.require(model.acceptSnapshot("update-center-protocol\t1\t0\nprovider\tkinetixos\tKinetixOS\tavailable\t0\t1\tstale\t10\tno\tbusy\tLocked\ncomplete\tsnapshot\n"),
+                        "busy snapshot must be accepted");
+                    for (let attempt = 0; attempt < 3; attempt++)
+                        test.require(model.retryBusyProviders() && model.busyRetryPending, "a busy provider must retry");
+                    test.require(!model.retryBusyProviders(), "busy retries must stay bounded");
                     Qt.exit(0);
                 }
             } catch (error) {
