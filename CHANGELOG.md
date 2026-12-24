@@ -13,6 +13,8 @@ versions from `config.mk`.
 - Refresh in Update Center now really checks KinetixOS again. It reused a result
   up to five minutes old, so a finished update or a new login kept showing as
   pending.
+- Windows no longer cover the panel after a monitor is connected, disconnected or
+  turned off. dwm forgot the remaining panel when two briefly shared a screen.
 
 ## [1.3.0] - 2026-12-23
 

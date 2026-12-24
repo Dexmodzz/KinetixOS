@@ -5756,6 +5756,9 @@ unmanagealtbar(Window w)
 		m->bh = 0;
 	}
 	updatebarpos(m);
+	/* Panels of two outputs share one monitor while an output is turned off,
+	 * and only the last one is recorded. Find the panel that remains. */
+	scanaltbars();
 	arrange(m);
 	updateclientlist();
 }

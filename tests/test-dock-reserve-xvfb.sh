@@ -279,6 +279,40 @@ kill "$dock_pid" "$panel_pid" "$normal_pid"
 wait "$dock_pid" "$panel_pid" "$normal_pid" 2>/dev/null || true
 stop_dwm
 
+# Two panels share a monitor while an output is turned off. Closing either one
+# must leave the other registered as the bar.
+for closing in first second; do
+	start_dwm
+	spawn panel
+	first=$spawned_id
+	first_pid=$spawned_pid
+	spawn panel
+	second=$spawned_id
+	second_pid=$spawned_pid
+	spawn normal
+	normal=$spawned_id
+	normal_pid=$spawned_pid
+	wait_box "$normal" 0 32 1024 768
+	if [ "$closing" = first ]; then
+		closed_pid=$first_pid kept=$second kept_pid=$second_pid
+	else
+		closed_pid=$second_pid kept=$first kept_pid=$first_pid
+	fi
+	kill "$closed_pid"
+	wait "$closed_pid" 2>/dev/null || true
+	i=0
+	until DISPLAY=$display xprop -root _NET_CLIENT_LIST | grep -q "$kept"; do
+		i=$((i + 1))
+		[ "$i" -lt 100 ] || fail "remaining panel forgotten after closing the $closing one"
+		sleep 0.05
+	done
+	sleep 0.2
+	wait_box "$normal" 0 32 1024 768
+	kill "$normal_pid" "$kept_pid"
+	wait "$normal_pid" "$kept_pid" 2>/dev/null || true
+	stop_dwm
+done
+
 # Side and top docks: the panel stays the bar, the dock keeps its edge.
 for mode in dockleft dockright docktop; do
 	start_dwm
