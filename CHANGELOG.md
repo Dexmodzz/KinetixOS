@@ -6,6 +6,14 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Update Center refreshes by itself when it opens and when a desktop update
+  finishes, and retries a provider that was briefly busy.
+- Refresh in Update Center now really checks KinetixOS again. It reused a result
+  up to five minutes old, so a finished update or a new login kept showing as
+  pending.
+
 ## [1.3.0] - 2026-12-23
 
 ### Fixed

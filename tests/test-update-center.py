@@ -1050,7 +1050,7 @@ class DesktopDiscoveryTests(unittest.TestCase):
     def test_desktop_revision_item_and_status_before_check(self):
         result, calls = self.scan([self.status(), self.status()])
         self.assertEqual(calls, [["/usr/bin/dwm-desktop-update", "status"],
-                                 ["/usr/bin/dwm-desktop-update", "check"]])
+                                 ["/usr/bin/dwm-desktop-update", "check", "--force"]])
         self.assertEqual((result.identifier, result.pending, result.managed, result.update_available),
                          ("kinetixos", 1, 1, True))
         self.assertEqual((result.items[0].current, result.items[0].available), ("a" * 40, "b" * 40))

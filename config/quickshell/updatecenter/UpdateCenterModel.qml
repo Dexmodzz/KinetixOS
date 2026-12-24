@@ -33,6 +33,10 @@ Scope {
     property bool connectivityReady: false
     property bool startupDelayElapsed: false
     property bool pendingForceRefresh: false
+    property double lastLiveScan: 0
+    property int busyRetries: 0
+    readonly property bool busyRetryPending: busyRetryTimer.running
+    readonly property bool desktopActive: root.desktopUpdateModel !== null && root.desktopUpdateModel.active === true
     property bool pendingSettingsReload: false
     property bool pendingSaveReload: false
     signal settingsSaveFinished(bool success)
@@ -66,6 +70,9 @@ Scope {
 
     function open() {
         root.visible = true;
+        // Reopening within a few seconds reuses the scan that just finished.
+        if (!root.busy && !root.desktopActive && Math.abs(Date.now() - root.lastLiveScan) >= 15000)
+            root.scheduledRefresh();
     }
     function close() { root.visible = false; root.settingsMode = false; root.discardSettings(); }
     function toggle() { if (root.visible) root.close(); else root.open(); }
@@ -84,7 +91,21 @@ Scope {
 
     function scheduledRefresh() {
         if (!root.online) return false;
+        root.busyRetries = 0;
         return root.refresh(true);
+    }
+
+    function retryBusyProviders() {
+        // A scan can meet a lock that an update is about to release. Retry a
+        // few times instead of leaving that provider stale until a manual refresh.
+        if (!root.providers.some(provider => provider.errorCode === "busy")) {
+            root.busyRetries = 0;
+            return false;
+        }
+        if (!root.online || root.busy || root.desktopActive || root.busyRetries >= 3) return false;
+        root.busyRetries++;
+        busyRetryTimer.restart();
+        return true;
     }
 
     function acceptConnectivity(line) {
@@ -118,7 +139,10 @@ Scope {
         }
         root.providers = parsed.providers;
         root.totalUpdates = parsed.totalUpdates;
-        if (scanProcess.liveRequest) root.initialLiveScanComplete = true;
+        if (scanProcess.liveRequest) {
+            root.initialLiveScanComplete = true;
+            root.lastLiveScan = Date.now();
+        }
         else root.initialCacheLoaded = true;
         root.message = "";
         return true;
@@ -233,6 +257,9 @@ Scope {
         return true;
     }
 
+    // Desktop updates started from Settings have no Update Center operation.
+    onDesktopActiveChanged: if (!root.desktopActive && root.connectivityReady) root.scheduledRefresh()
+
     onOnlineChanged: {
         if (!root.connectivityReady) return;
         if (online) {
@@ -263,6 +290,13 @@ Scope {
         repeat: true
         running: false
         onTriggered: root.scheduledRefresh()
+    }
+
+    Timer {
+        id: busyRetryTimer
+        interval: 3000
+        repeat: false
+        onTriggered: if (root.online && !root.busy && !root.desktopActive) root.refresh(true)
     }
 
     Timer {
@@ -297,7 +331,8 @@ Scope {
         stdout: StdioCollector { id: scanOutput }
         stderr: StdioCollector { onStreamFinished: if (this.text.trim().length > 0) root.message = this.text.trim() }
         onExited: (exitCode, exitStatus) => { // qmllint disable signal-handler-parameters
-            if (exitStatus === 0 && exitCode === 0) root.acceptSnapshot(scanOutput.text);
+            if (exitStatus === 0 && exitCode === 0 && root.acceptSnapshot(scanOutput.text)
+                    && scanProcess.liveRequest) root.retryBusyProviders();
             scanDrainTimer.start();
         }
     }
