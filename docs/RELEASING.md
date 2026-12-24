@@ -190,8 +190,8 @@ and ISO contents, but it cannot replace the required boot and first-session VM q
 
 GitHub release ISO assets include the release version in the filename, so saved
 images from different releases remain distinguishable. For example, the helper
-uploads `kinetixos-1.4.0.iso` for a standard image, or
-`kinetixos-1.4.0-nvidia.iso` with `--iso-variant nvidia`, even when the supplied
+uploads `kinetixos-2.0.0.iso` for a standard image, or
+`kinetixos-2.0.0-nvidia.iso` with `--iso-variant nvidia`, even when the supplied
 local image has a legacy unversioned name. Download these assets from the
 corresponding GitHub release when retaining a particular release locally.
 Existing historical release assets are not renamed by this change.

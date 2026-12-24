@@ -6,6 +6,8 @@ versions from `config.mk`.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-24
+
 ### Changed
 
 - The login screen has a new wallpaper without the dot pattern, and a small
